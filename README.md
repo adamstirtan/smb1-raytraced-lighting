@@ -45,6 +45,22 @@ Two builds exist:
    brightening, block-break light shaft, and frame timing matching
    stock idle and scrolling.
 
+## Web light editor
+
+https://adamstirtan.github.io/smb1-raytraced-lighting/
+
+Open your original ROM once (it stays in your browser, nothing is
+uploaded, no Nintendo data is bundled). The editor renders the
+underground and castle levels (1-2, 4-2, 1-4 through 8-4) from
+your ROM, lets you place, drag, and delete fixed lamps with radius
+and intensity controls, previews the shading with the same
+occlusion math as the NES engine, and builds a patched ROM in the
+browser. Build & Play loads it into the emulator warped to the
+level you were editing. Layouts save as JSON. Castle levels light
+up when their table is non-empty; the editor seeds row 3 lamps
+there. Swinging lamps, searchlights, torches, and sun are reserved
+types for phase 2.
+
 See [docs/POC.md](docs/POC.md) for what the demo proves and its
 limitations, and [docs/PATCHED-BUILD.md](docs/PATCHED-BUILD.md) for
 the patched build architecture, verification, and limitations.

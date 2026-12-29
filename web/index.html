@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SMB1 Lighting Lab: browser playtest</title>
-<meta name="description" content="Playtest the SMB1 lighting hack in your browser. Open your patched ROM once, it is remembered locally in your browser and auto-warps to 1-2. No ROM is included or uploaded.">
+<title>SMB1 Lighting Lab: light editor and playtest</title>
+<meta name="description" content="Place lights in Super Mario Bros. levels, preview the shading, build a patched ROM in your browser, and playtest it. No ROM is included or uploaded.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='14' cy='16' r='10' fill='none' stroke='%23f2b04a' stroke-width='3'/%3E%3Ccircle cx='24' cy='22' r='4' fill='%2339c2b0'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -14,9 +14,13 @@
     <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>SMB1 Lighting Lab</h1>
-      <p>Tile-grid occlusion lighting, playtest build</p>
+      <p>Level light editor and browser playtest</p>
     </div>
   </div>
+  <nav class="tabs" role="tablist" aria-label="Lab views">
+    <button id="tab-edit" role="tab" aria-selected="true" type="button">Edit lights</button>
+    <button id="tab-play" role="tab" aria-selected="false" type="button">Play</button>
+  </nav>
   <div class="status" role="status" aria-live="polite">
     <span id="rom-name">No ROM stored yet</span>
     <span class="dot" aria-hidden="true"></span>
@@ -24,12 +28,87 @@
   </div>
 </header>
 
-<main class="layout">
+<!-- ======================= EDIT VIEW ======================= -->
+<main class="editor-layout" id="edit-view">
+  <section class="editor-main">
+    <div class="editor-toolbar" role="group" aria-label="Editor controls">
+      <label class="field">Level
+        <select id="ed-level" aria-label="Level to edit"></select>
+      </label>
+      <label class="file-btn inline" for="ed-rom-file">Open original ROM…</label>
+      <input id="ed-rom-file" type="file" accept=".nes,application/octet-stream" hidden>
+      <button id="ed-add" type="button" title="Then click a tile in the map">Add light</button>
+      <button id="ed-undo" type="button">Undo</button>
+      <button id="ed-preview" type="button" aria-pressed="true">Preview: on</button>
+      <label class="field">Zoom
+        <input id="ed-zoom" type="range" min="1" max="4" step="0.5" value="2" aria-label="Map zoom">
+      </label>
+      <span class="toolbar-spacer"></span>
+      <button id="ed-export" type="button">Save layout JSON</button>
+      <label class="file-btn inline" for="ed-import-file">Load layout…</label>
+      <input id="ed-import-file" type="file" accept=".json,application/json" hidden>
+      <button id="ed-build" type="button">Build patched ROM</button>
+      <button id="ed-build-play" type="button" class="primary">Build &amp; Play</button>
+    </div>
+    <div class="map-wrap" id="map-wrap">
+      <canvas id="map" width="960" height="416" tabindex="0"
+        aria-label="Level map. Click empty tile to place a light, drag lights to move, Delete key removes selected light."></canvas>
+      <div class="load-screen" id="ed-load-screen">
+        <h2>Open your original ROM once</h2>
+        <p>The editor reads the level layout and graphics from your own <strong>Super Mario Bros.</strong> ROM, in this browser only. Nothing is uploaded, and no Nintendo data is included in this page. The ROM is remembered locally so the editor opens ready next visit.</p>
+        <label class="file-btn primary" for="ed-rom-file">Open original ROM…</label>
+        <p class="note">Already stored a patched ROM for playtesting? The editor still needs the original 40 KB file to read clean level data and to build from.</p>
+      </div>
+    </div>
+    <p class="editor-status" id="ed-status" role="status" aria-live="polite">Load the original ROM to start placing lights.</p>
+  </section>
+
+  <aside class="rail editor-rail">
+    <section class="panel" aria-labelledby="sel-heading">
+      <h2 id="sel-heading">Selected light</h2>
+      <div id="ed-none" class="note">Click a light in the map, or Add light then click a tile. Drag to move. Delete key removes it.</div>
+      <div id="ed-props" hidden>
+        <label class="field block">Type
+          <select id="ed-type">
+            <option value="0">Fixed lamp</option>
+            <option value="1" disabled>Swinging lamp (phase 2)</option>
+            <option value="2" disabled>Searchlight (phase 2)</option>
+            <option value="3" disabled>Torch (phase 2)</option>
+            <option value="4" disabled>Sun (phase 2)</option>
+          </select>
+        </label>
+        <label class="field block">Radius <span id="ed-radius-val"></span>
+          <input id="ed-radius" type="range" min="4" max="16" step="1">
+        </label>
+        <label class="field block">Intensity <span id="ed-intensity-val"></span>
+          <input id="ed-intensity" type="range" min="1" max="3" step="1">
+        </label>
+        <p class="note" id="ed-pos"></p>
+        <button id="ed-delete" type="button">Delete light</button>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="list-heading">
+      <h2 id="list-heading">Lights in this level</h2>
+      <ol class="light-list" id="ed-list"></ol>
+    </section>
+    <section class="panel" aria-labelledby="how-heading">
+      <h2 id="how-heading">Loop</h2>
+      <p>Place lights, watch the preview shading, then Build &amp; Play drops you into the emulator warped to this level. Build patched ROM downloads the file instead. Layouts save as JSON and are remembered in this browser.</p>
+      <p class="note">Preview uses the same occlusion and falloff math as the NES engine: dim readable ambient, warm pools, shadows behind solid tiles.</p>
+    </section>
+    <footer>
+      <p>Emulator: <a href="https://github.com/bfirsh/jsnes">JSNES</a> 3.1.0, Apache-2.0, vendored locally. <a href="vendor/LICENSE-jsnes">License</a>. Project: <a href="https://github.com/adamstirtan/smb1-raytraced-lighting">smb1-raytraced-lighting</a>.</p>
+    </footer>
+  </aside>
+</main>
+
+<!-- ======================= PLAY VIEW ======================= -->
+<main class="layout" id="play-view" hidden>
   <section class="stage" id="stage" aria-label="Emulator screen. Drop a .nes ROM file here to load it locally.">
     <div id="nes"></div>
     <div class="load-screen" id="load-screen">
       <h2>Open your patched ROM once</h2>
-      <p>This page does not include Super Mario Bros. Open <strong>smb1-lighting-patched.nes</strong> and it will be remembered in this browser, on this device only, then auto-warp straight to 1-2 on every visit.</p>
+      <p>This page does not include Super Mario Bros. Open <strong>smb1-lighting-patched.nes</strong>, or build one in the editor, and it will be remembered in this browser, on this device only, then auto-warp straight to 1-2 on every visit.</p>
       <label class="file-btn primary" for="rom-file">Open patched ROM…</label>
       <p class="note">Or drag the file onto the screen. Nothing is uploaded. Use Forget stored ROM to remove it.</p>
     </div>
@@ -54,7 +133,7 @@
 
     <section class="panel" aria-labelledby="playtest-heading">
       <h2 id="playtest-heading">Playtest</h2>
-      <p>Open the patched ROM once. It is stored in IndexedDB in this browser and auto-warps to 1-2, where the fixed ceiling lamp lighting is active. Warp buttons jump straight to 1-1, 1-2, or the 1-4 castle.</p>
+      <p>Build &amp; Play in the editor loads your fresh ROM here, warped to the level you were editing. Warp buttons jump straight to 1-1, 1-2, or the 1-4 castle.</p>
       <p class="note">If the status line says stock ROM, that file has no lighting. The patched file is the larger MMC3 build, about 272 KB.</p>
     </section>
 
@@ -73,7 +152,7 @@
 
     <section class="panel" aria-labelledby="privacy-heading">
       <h2 id="privacy-heading">Your ROM stays yours</h2>
-      <p>No Nintendo ROM is included in this page. Your patched ROM is stored only in IndexedDB in this browser on this device so it can autoload next visit. It is never uploaded or sent anywhere, and Forget stored ROM deletes the local copy.</p>
+      <p>No Nintendo ROM is included in this page. Your ROMs are stored only in IndexedDB in this browser on this device. They are never uploaded or sent anywhere, and Forget stored ROM deletes the local copies.</p>
     </section>
 
     <div class="touch" aria-label="Touch controls">
@@ -84,7 +163,7 @@
         <button type="button" data-btn="BUTTON_DOWN" class="t-down" aria-label="Down">▼</button>
       </div>
       <div class="ab">
-        <button type="button" data-btn="BUTTON_B" aria-label="B button, break block">B</button>
+        <button type="button" data-btn="BUTTON_B" aria-label="B button, run">B</button>
         <button type="button" data-btn="BUTTON_A" aria-label="A button">A</button>
       </div>
       <div class="ss">
@@ -92,14 +171,14 @@
         <button type="button" data-btn="BUTTON_START">Start</button>
       </div>
     </div>
-
-    <footer>
-      <p>Emulator: <a href="https://github.com/bfirsh/jsnes">JSNES</a> 3.1.0, Apache-2.0, vendored locally. <a href="vendor/LICENSE-jsnes">License</a>. Project: <a href="https://github.com/adamstirtan/smb1-raytraced-lighting">smb1-raytraced-lighting</a>.</p>
-    </footer>
   </aside>
 </main>
 
 <script src="vendor/jsnes.min.js"></script>
+<script src="engine-blob.js"></script>
+<script src="patcher.js"></script>
+<script src="editor-levels.js"></script>
 <script src="app.js"></script>
+<script src="editor.js"></script>
 </body>
 </html>

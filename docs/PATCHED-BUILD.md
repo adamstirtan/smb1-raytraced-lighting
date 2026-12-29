@@ -4,8 +4,10 @@ Status: integrated and verified in an emulator. Underground areas
 (AreaType 2) get fixed lamps attached under the top brick row,
 integrated into the level at world coordinates. 1-2 has a
 hand-placed table. Other underground areas use a generic spacing
-table. Castle searchlights and dusk overworld are the next phase,
-not done yet.
+table. Castles run the same engine when their light table is
+non-empty, which the web editor can now set; with the default
+empty castle tables they stay completely stock. Castle
+searchlights and dusk overworld are the next phase, not done yet.
 
 ## Build
 
@@ -37,11 +39,20 @@ contents do not need to survive power off.
 ## Light placement
 
 Lights are data in `src/lighting.s`, editable without touching the
-engine. Entry format: `worldCol, row, radius, type`, where worldCol
-is the metatile column from the area start, row 1 is just under the
-top brick row, radius is the glow reach, and type 0 is a fixed
-lamp. Other types are reserved for castle searchlights and the
-dusk sun.
+engine, and the web editor injects edited tables into the same
+slots at build time (see "Web editor build" below). There are 17
+fixed-size table slots of 16 lights each: each world's x-2
+underground table, each world's x-4 castle table, and a generic
+table for underground bonus areas. Entry format: `worldCol, row,
+radius, intensity<<4 | type`, where worldCol is the metatile
+column from the area start, row 1 is just under the top brick row,
+radius is the glow reach, type 0 is a fixed lamp, and intensity
+1..3 shifts the falloff (2 is the original; 1 dims, 3 brightens).
+Other types are reserved for castle searchlights and the dusk sun.
+The fixture hangs from the block above the lamp row, so a lamp
+placed lower in a castle (1-4's ceiling mass is rows 0..2, so row
+3 is the natural lamp row there) still gets its fixture, and a
+row 0 lamp lights without one.
 
 1-2 hand-placed lamps, world columns:
 
@@ -64,6 +75,41 @@ Other underground areas use generic spacing at columns 8, 34, 60,
 86, 112, 138, 164, 190. In a one-screen bonus room only the first
 lamp is in range, which is the right amount.
 
+Castle tables default empty, and an empty castle table means the
+engine never runs there: stock palette, stock attributes, no
+fixtures. Adding lights to a castle table turns the same engine
+on in that castle. The brightness ramp palette is queued
+dynamically rather than written into the stock castle palette
+stripe, precisely so unlit castles keep their grey and red. The
+ramp's brightest level matches what the stock colour rotation
+writes into background palette 3 in castles, so rotation and the
+engine's periodic palette reassert agree instead of fighting.
+Material colour variety is sacrificed for the ramp in a lit
+castle exactly as underground, and lava is not emissive: it
+shades like any other tile. An empty underground table, by
+contrast, still runs the engine at ambient level, because the
+underground stripe already carries the ramp.
+
+## Web editor build
+
+`web/patcher.js` is a JavaScript port of `tools/build_patched.py`
+that also injects an edited light layout. Load
+`web/engine-blob.js` first (the assembled original engine,
+regenerated from the 6502 sources by `make engine-blob`), then:
+
+    buildPatchedRom(baseBytes, lightLayout) -> Uint8Array
+
+`lightLayout` is `{version: 1, levels: {"1-2": [{col, row,
+radius, type, intensity}, ...], "1-4": [...]}}`. Keys are
+`<world>-2` and `<world>-4` for worlds 1..8 plus
+`generic-underground`; anything else throws, as do non-zero types
+and more than 16 lights in a level, so nothing is ever stored
+inactive. Levels absent from the layout keep their embedded
+defaults. With no layout, an empty layout, or `defaultLayout()`,
+the output is byte-for-byte identical to the Python build;
+`tools/test_patcher.js` checks that plus edited-layout and castle
+warps in JSNES, given a locally supplied original ROM.
+
 Fixtures are original 16x16 sprite art hanging from the ceiling,
 drawn world-locked so they scroll with the level. Up to two
 fixtures can be on screen at once. A fixture is hidden where the
@@ -78,7 +124,8 @@ own light.
   then a stage 2 stub in an added bank enables PRG RAM, copies the
   lighting code into it, and jumps back into the stock reset path.
 - A per-frame hook wraps the stock OperMode execution. Lighting runs
-  only in game mode, in underground areas, with the screen enabled.
+  only in game mode, in underground areas and in castles whose
+  light table is non-empty, with the screen enabled.
   Pause already skips the hook in stock code.
 - Each frame, lamps near the camera window are selected from the
   area table. Light levels are computed on the metatile grid over a
@@ -151,10 +198,17 @@ asserts, with screenshots:
   overwrote, and the mushroom in slot 5 at distance 4 from the
   entrance lamp looped forever. The slot counter and distance now
   have dedicated state bytes.
+- `tools/test_patcher.js` builds with the web patcher and asserts
+  the default output matches the Python build byte for byte, an
+  edited 1-2 entrance lamp (col 8 to 12) is the active lamp in
+  JSNES, a lit 1-4 runs the engine with the castle ramp palette
+  stable across colour-rotation cycles, and the default 1-4
+  stays inactive with its stock palette.
 
 ## Limitations
 
-- Underground only. Castles and overworld are stock for now. The
+- Underground and editor-lit castles only. Overworld is stock for
+  now, and castles are stock until lights are placed there. The
   light table type field and active-lamp selection are ready for
   castle searchlights: a searchlight is a lamp whose position or
   cone direction moves, sampled by the same occlusion code.

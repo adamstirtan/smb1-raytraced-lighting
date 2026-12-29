@@ -6,12 +6,26 @@
 ; for the next NMI to flush.
 ;
 ; Fixed level-integrated lights: lamps live at world metatile
-; coordinates from the tables at the bottom of this file, attached
-; under the top brick row (row 0), light origin row 1. Edit the
-; tables to move lamps. Entry format: worldCol, row, radius, type
-; (type 0 = fixed lamp; other types reserved for castle searchlights
-; and dusk sun in later phases). 1-2 has a hand-placed table; other
-; underground areas use a generic spacing table.
+; coordinates from the per-level tables at the bottom of this file,
+; attached under the top brick row (row 0), light origin row 1.
+; The web editor (web/patcher.js) overwrites table slots in the
+; assembled blob before building a ROM; the defaults here are what
+; the Python build ships. Entry format: worldCol, row, radius,
+; intensity<<4 | type (type 0 = fixed lamp, intensity 1..3 with 2
+; the original falloff; other types reserved for castle
+; searchlights and dusk sun in later phases).
+;
+; Table slots, 17 of them, 16 lights each: slot (world-1)*2 is the
+; world's x-2 underground table, slot (world-1)*2+1 its x-4 castle
+; table, slot 16 a generic table for underground bonus areas.
+; Defaults: 1-2 hand-placed, other underground slots generic
+; spacing, castle slots empty. An empty castle table means the
+; castle stays completely stock; adding lights there turns the
+; same engine on in castles, with the brightness ramp palette
+; queued dynamically (the stock castle palette stripe in ROM is
+; untouched, so unlit castles keep their grey and red). An empty
+; underground table still runs the engine, so the area sits at
+; ambient level instead of showing ramp colours by material.
 ;
 ; Background brightness is per metatile from distance falloff,
 ; occluded by a Bresenham ray walk from the lamp cell through the
@@ -86,9 +100,14 @@
 .define V_CACHEOK   $6935
 .define V_ENEMYSLOT $6936
 .define V_DIST      $6937
+.define V_CURSLOT   $6938
+.define V_LASTSLOT  $6939
+.define V_LAMPINT   $693A
+.define V_FIXY      $693B
 .define ACTCOL      $6940
 .define ACTROW      $6943
 .define ACTRAD      $6946
+.define ACTINT      $6949
 .define LEVELS      $6A00
 .define RECSCRATCH  $6A40
 
@@ -106,15 +125,25 @@ entry:
         jsr $8212               ; stock OperModeExecutionTree
         lda $0770               ; OperMode: 1 is gameplay
         cmp #$01
-        bne notUnderground
-        lda $074E               ; AreaType: 2 is underground
+        bne notLit
+        lda $074E               ; AreaType: 2 underground, 3 castle
         cmp #$02
-        bne notUnderground
+        beq litArea
+        cmp #$03
+        bne notLit
+litArea:
         lda $0774               ; DisableScreenFlag
         bne done
+        jsr resolveTable
+        lda $074E
+        cmp #$03
+        bne runLighting
+        lda V_TABLECNT          ; castle with no lights stays stock
+        beq notLit
+runLighting:
         jsr lighting
         rts
-notUnderground:
+notLit:
         lda V_ACTIVE
         beq done
         lda #$00
@@ -235,28 +264,56 @@ skipSample:
         jsr drawFixtures
         rts
 
-; Pick the light table for this area and collect lamps near the
-; window into ACTCOL/ACTROW/ACTRAD (max 3).
-selectActive:
-        lda $075F               ; WorldNumber
-        bne genericTable
+; Resolve the light table slot for this area into $00/$01 and
+; V_TABLECNT. Castle areas use the world's castle slot, x-2
+; underground areas the world's underground slot, and any other
+; underground area (bonus rooms) the generic slot. A slot change
+; invalidates the active-lamp cache and forces a palette requeue,
+; which is what brings the ramp palette into a lit castle and
+; restores scaled sprite palettes after an area change.
+resolveTable:
+        lda $074E               ; AreaType
+        cmp #$03
+        beq castleSlot
         lda $075C               ; LevelNumber: 1 is x-2
         cmp #$01
-        bne genericTable
-        lda #<lights12
+        bne genericSlot
+        lda $075F               ; WorldNumber
+        asl
+        jmp slotReady
+castleSlot:
+        lda $075F
+        asl
+        clc
+        adc #$01
+        jmp slotReady
+genericSlot:
+        lda #16
+slotReady:
+        sta V_CURSLOT
+        cmp V_LASTSLOT
+        beq slotSame
+        sta V_LASTSLOT
+        lda #$00
+        sta V_CACHEOK
+        sta V_PALINIT
+slotSame:
+        lda V_CURSLOT
+        asl
+        tax
+        lda slotPtrs,x
         sta $00
-        lda #>lights12
+        lda slotPtrs+1,x
         sta $01
-        jmp tableReady
-genericTable:
-        lda #<lightsUnderground
-        sta $00
-        lda #>lightsUnderground
-        sta $01
-tableReady:
         ldy #$00
         lda ($00),y
         sta V_TABLECNT
+        rts
+
+; Collect lamps near the window from the resolved table into
+; ACTCOL/ACTROW/ACTRAD/ACTINT (max 3).
+selectActive:
+        jsr resolveTable
         lda #$00
         sta V_TABLEIDX
         sta V_ACTCOUNT
@@ -290,6 +347,13 @@ tableLoop:
         iny
         lda ($00),y
         sta ACTRAD,x
+        iny
+        lda ($00),y             ; intensity<<4 | type, type 0 only
+        lsr
+        lsr
+        lsr
+        lsr
+        sta ACTINT,x
         inc V_ACTCOUNT
 tableNext:
         inc V_TABLEIDX
@@ -376,6 +440,8 @@ lampLoop:
         sta V_LAMPROW
         lda ACTRAD,x
         sta V_LAMPRAD
+        lda ACTINT,x
+        sta V_LAMPINT
         jsr candidateLevel
         lda V_CANDLEVEL
         cmp V_BESTLEVEL
@@ -396,8 +462,13 @@ levelDone:
         rts
 
 ; Distance falloff for current lamp into V_CANDLEVEL.
-; d = |dx| + |dy|/2. Level 1 within radius, 2 within radius-4,
-; 3 within radius-7. Sets Z_DX/Z_ADX/Z_DY/Z_ADY for the ray walk.
+; d = |dx| + |dy|/2, shifted by intensity: 1 counts as d+2,
+; 2 is the original falloff, 3 as d-2. Level 1 within radius,
+; 2 within radius-4, 3 within radius-7; the inner thresholds
+; saturate at radius/2 and radius/4 so small editor radii
+; (down to 4) still band instead of underflowing. Radius 10
+; and up band exactly as the original engine. Sets
+; Z_DX/Z_ADX/Z_DY/Z_ADY for the ray walk.
 candidateLevel:
         lda #$00
         sta V_CANDLEVEL
@@ -407,8 +478,15 @@ candidateLevel:
         sta Z_DX
         jsr absA
         sta Z_ADX
-        cmp V_LAMPRAD
-        bcs candDone
+        lda V_LAMPRAD
+        clc
+        adc #$02                ; intensity 3 reaches 2 past radius
+        sta V_TMP2
+        lda Z_ADX
+        cmp V_TMP2
+        bcc candRow
+        jmp candDone
+candRow:
         lda V_CURROW
         sec
         sbc V_LAMPROW
@@ -419,14 +497,47 @@ candidateLevel:
         clc
         adc Z_ADX               ; d
         sta V_DIST              ; dedicated, never a caller counter
+        lda V_LAMPINT
+        cmp #$03
+        bcs candBright
+        cmp #$02
+        beq distReady
+        lda V_DIST
+        clc
+        adc #$02
+        sta V_DIST
+        jmp distReady
+candBright:
+        lda V_DIST
+        sec
+        sbc #$02
+        bcs distStore
+        lda #$00
+distStore:
+        sta V_DIST
+distReady:
         lda V_LAMPRAD
         sec
         sbc #$07
+        bcs thresh3
+        lda V_LAMPRAD
+        lsr
+        lsr
+thresh3:
         cmp V_DIST
         bcs cand3
         lda V_LAMPRAD
+        lsr
+        sta V_TMP2              ; radius/2 floor for the level 2 band
+        lda V_LAMPRAD
         sec
         sbc #$04
+        bcc thresh2Half
+        cmp V_TMP2
+        bcs thresh2
+thresh2Half:
+        lda V_TMP2
+thresh2:
         cmp V_DIST
         bcs cand2
         lda V_LAMPRAD
@@ -731,7 +842,10 @@ enemyNext:
 
 ; Smooth displayed sprite levels toward targets, queue palette
 ; record when they change, on entry, and periodically to reassert
-; after stock palette writes (power-ups, area transitions).
+; after stock palette writes (power-ups, area transitions). In a
+; lit castle the record also carries the background ramp; the
+; stock colour rotation rewrites palette 3 there, but castleRamp
+; level 3 is chosen to match its output, so they agree.
 updatePalettes:
         lda V_PALINIT
         bne smoothLevels
@@ -781,14 +895,26 @@ palTimer:
         sta V_PALPEND
 queuePalettes:
         lda V_PALPEND
-        beq palDone
+        bne palCheckBuffer
+        jmp palDone
+palCheckBuffer:
         lda $0773               ; VRAM_Buffer_AddrCtrl
-        bne palDone
-        lda $0300               ; buffer offset, need 20 bytes
-        clc
-        adc #$14
+        beq palSpace
+        jmp palDone
+palSpace:
+        lda $0300               ; buffer offset, sprite record is
+        clc                     ; 19 bytes plus terminator; a lit
+        adc #$14                ; castle prepends a 19 byte
+        ldx $074E               ; background ramp record, because
+        cpx #$03                ; the stock castle palette stripe
+        bne palSpaceCheck       ; in ROM stays untouched so unlit
+        clc                     ; castles keep their colours
+        adc #$13
+palSpaceCheck:
         cmp #$3F
-        bcs palDone
+        bcc palFits
+        jmp palDone
+palFits:
         lda $0300
         clc
         adc #$01
@@ -797,6 +923,27 @@ queuePalettes:
         adc #$00
         sta $01
         ldy #$00
+        lda $074E
+        cmp #$03
+        bne spriteRecord
+        lda #$3F                ; background palettes: brightness ramp
+        sta ($00),y
+        iny
+        lda #$00
+        sta ($00),y
+        iny
+        lda #$10
+        sta ($00),y
+        iny
+        ldx #$00
+bgRampLoop:
+        lda castleRamp,x
+        sta ($00),y
+        inx
+        iny
+        cpx #$10
+        bcc bgRampLoop
+spriteRecord:
         lda #$3F
         sta ($00),y
         iny
@@ -846,6 +993,12 @@ pal23Loop:
         lda $0300
         clc
         adc #$13
+        ldx $074E
+        cpx #$03
+        bne palOffsetDone
+        clc
+        adc #$13
+palOffsetDone:
         sta $0300
         lda #$00
         sta V_PALPEND
@@ -1044,9 +1197,12 @@ packDone:
         lda V_PACK
         rts
 
-; Draw up to two lamp fixtures, world-locked, hanging from the top
-; brick row. Four 8x8 sprites each, OAM slots 24-31, palette 1
-; (unscaled, fixtures glow). Hidden where the ceiling is absent.
+; Draw up to two lamp fixtures, world-locked, hanging from the
+; block row above the lamp row (row 1 hangs from the top brick
+; row, as before). Four 8x8 sprites each, OAM slots 24-31,
+; palette 1 (unscaled, fixtures glow). Hidden where the block
+; above is absent, and for row 0 lamps, which have nothing to
+; hang from; their light still counts.
 drawFixtures:
         lda #$00
         sta V_FIXIDX
@@ -1086,10 +1242,23 @@ fixCheckNeg:
         bpl fixVisible
         jmp fixNext
 fixVisible:
-        ; ceiling present? block buffer row 0 at lamp ring column
+        ; block above present? block buffer row-1 at lamp column
         ldx V_FIXIDX
+        lda ACTROW,x
+        bne fixCeilRow
+        jmp fixNext
+fixCeilRow:
+        sec
+        sbc #$01
+        asl
+        asl
+        asl
+        asl
+        sta V_TMP
         lda ACTCOL,x
         and #$0F
+        clc
+        adc V_TMP
         tay
         lda ACTCOL,x
         and #$10
@@ -1099,7 +1268,7 @@ fixVisible:
 fixEven:
         lda $0500,y
 fixCeil:
-        bne fixDraw             ; no ceiling, no fixture
+        bne fixDraw             ; nothing to hang from, no fixture
         jmp fixNext
 fixDraw:
         ; screen X of fixture left edge: diff*16 - fineX
@@ -1111,6 +1280,17 @@ fixDraw:
         sec
         sbc V_FINEX
         sta V_TMP
+        ; sprite Y: lamp row metatile top, HUD offset included;
+        ; row 1 gives 47 and 55, the original fixture position
+        ldx V_FIXIDX
+        lda ACTROW,x
+        asl
+        asl
+        asl
+        asl
+        clc
+        adc #31
+        sta V_FIXY
         ; OAM offset: fixture 0 slots 28-31, fixture 1 slots 24-27
         lda V_FIXSLOT
         asl
@@ -1122,10 +1302,11 @@ fixDraw:
         sec
         sbc V_TMP2
         tax
-        lda #47                 ; chain below ceiling row, shade hangs
+        lda V_FIXY              ; chain below the block, shade hangs
         sta $0200,x
         sta $0204,x
-        lda #55
+        clc
+        adc #$08
         sta $0208,x
         sta $020C,x
         lda #$F2
@@ -1164,32 +1345,31 @@ trampoline:
         sta $2000
         jmp $8007
 
-; --- Light tables -------------------------------------------------
-; Entry: worldCol, row, radius, type. Row 1 is just under the top
-; brick row. Radius is the Manhattan-ish reach of the glow.
-; 1-2 hand-placed: entrance, then roughly every 26 metatiles
-; (1.6 screens) so dim stretches sit between pools, adjusted at
-; the lift shaft (no ceiling) and warp zone.
-lights12:
-.byte 7
-.byte 8,1,10,0
-.byte 34,1,10,0
-.byte 60,1,10,0
-.byte 86,1,10,0
-.byte 112,1,10,0
-.byte 130,1,10,0
-.byte 166,1,11,0
-; Other underground areas: generic spacing from the entrance.
-lightsUnderground:
-.byte 8
-.byte 8,1,10,0
-.byte 34,1,10,0
-.byte 60,1,10,0
-.byte 86,1,10,0
-.byte 112,1,10,0
-.byte 138,1,10,0
-.byte 164,1,10,0
-.byte 190,1,10,0
+; --- Data region --------------------------------------------------
+; Code must end below the state region at $6900; palettes and
+; light tables live at $6B00, after state ($6900-$6AFF), so the
+; fixed-size table area can hold every level. The assembler pads
+; the blob to match, and stage 2 copies the padding too, then
+; clears state only. codeEnd is asserted by the build scripts.
+codeEnd:
+        .org $6B00
+
+; Castle background brightness ramp, darkest to brightest, queued
+; dynamically into lit castles so the stock castle palette stripe
+; stays untouched and unlit castles keep their colours. Levels
+; 0..2 match PALETTE_RAMP in tools/build_patched.py and
+; web/patcher.js (the underground stripe ramp). Level 3 differs
+; on purpose: the stock colour rotation rewrites background
+; palette 3 in castles from its own base entry plus the patched
+; constant rotation colour, landing on $0F,$38,$17,$00, so the
+; ramp uses exactly that and rotation and reassert agree instead
+; of fighting every eight frames. The dark accent byte reads as
+; outline in the brightest pool.
+castleRamp:
+.byte $0F,$1C,$0C,$0F
+.byte $0F,$2C,$1C,$0F
+.byte $0F,$30,$2C,$1C
+.byte $0F,$38,$17,$00
 
 ; --- Sprite palettes ----------------------------------------------
 ; Player palette 0 by character, levels 0..3. Hue preserved,
@@ -1210,7 +1390,7 @@ playerPalettes:
 .byte $0F,$27,$17,$06
 .byte $0F,$37,$17,$16
 .byte $0F,$37,$27,$16
-; Palette 1 stock underground, unscaled.
+; Palette 1 stock underground and castle, unscaled.
 spritePal1:
 .byte $0F,$1C,$36,$17
 ; Enemy palettes 2 and 3 by level 0..3.
@@ -1219,3 +1399,150 @@ enemyPalettes:
 .byte $0F,$06,$20,$17,$0F,$0C,$2C,$1C
 .byte $0F,$16,$20,$17,$0F,$0C,$3C,$1C
 .byte $0F,$16,$30,$27,$0F,$0C,$3C,$1C
+
+; --- Light tables -------------------------------------------------
+; Header the web patcher checks before injecting an edited
+; layout: magic "SMBL", format version, slot count, lights per
+; slot, bytes per entry. Each slot is a count byte followed by
+; 16 entries of worldCol, row, radius, intensity<<4 | type,
+; zero padded to 65 bytes. Row 1 is just under the top brick
+; row. Radius is the Manhattan-ish reach of the glow.
+;
+; 1-2 hand-placed: entrance, then roughly every 26 metatiles
+; (1.6 screens) so dim stretches sit between pools, adjusted at
+; the lift shaft (no ceiling) and warp zone. Other underground
+; slots default to generic spacing from the entrance. Castle
+; slots default empty, which keeps castles stock until the
+; editor adds lights there.
+lightTables:
+.byte $53,$4D,$42,$4C,1,17,16,4
+lightSlots:
+; slot 0: 1-2 underground, hand-placed
+.byte 7
+.byte 8,1,10,$20
+.byte 34,1,10,$20
+.byte 60,1,10,$20
+.byte 86,1,10,$20
+.byte 112,1,10,$20
+.byte 130,1,10,$20
+.byte 166,1,11,$20
+.res 36
+; slot 1: 1-4 castle, empty means stock castle
+.byte 0
+.res 64
+; slot 2: 2-2 underground, generic spacing
+.byte 8
+.byte 8,1,10,$20
+.byte 34,1,10,$20
+.byte 60,1,10,$20
+.byte 86,1,10,$20
+.byte 112,1,10,$20
+.byte 138,1,10,$20
+.byte 164,1,10,$20
+.byte 190,1,10,$20
+.res 32
+; slot 3: 2-4 castle, empty means stock castle
+.byte 0
+.res 64
+; slot 4: 3-2 underground, generic spacing
+.byte 8
+.byte 8,1,10,$20
+.byte 34,1,10,$20
+.byte 60,1,10,$20
+.byte 86,1,10,$20
+.byte 112,1,10,$20
+.byte 138,1,10,$20
+.byte 164,1,10,$20
+.byte 190,1,10,$20
+.res 32
+; slot 5: 3-4 castle, empty means stock castle
+.byte 0
+.res 64
+; slot 6: 4-2 underground, generic spacing
+.byte 8
+.byte 8,1,10,$20
+.byte 34,1,10,$20
+.byte 60,1,10,$20
+.byte 86,1,10,$20
+.byte 112,1,10,$20
+.byte 138,1,10,$20
+.byte 164,1,10,$20
+.byte 190,1,10,$20
+.res 32
+; slot 7: 4-4 castle, empty means stock castle
+.byte 0
+.res 64
+; slot 8: 5-2 underground, generic spacing
+.byte 8
+.byte 8,1,10,$20
+.byte 34,1,10,$20
+.byte 60,1,10,$20
+.byte 86,1,10,$20
+.byte 112,1,10,$20
+.byte 138,1,10,$20
+.byte 164,1,10,$20
+.byte 190,1,10,$20
+.res 32
+; slot 9: 5-4 castle, empty means stock castle
+.byte 0
+.res 64
+; slot 10: 6-2 underground, generic spacing
+.byte 8
+.byte 8,1,10,$20
+.byte 34,1,10,$20
+.byte 60,1,10,$20
+.byte 86,1,10,$20
+.byte 112,1,10,$20
+.byte 138,1,10,$20
+.byte 164,1,10,$20
+.byte 190,1,10,$20
+.res 32
+; slot 11: 6-4 castle, empty means stock castle
+.byte 0
+.res 64
+; slot 12: 7-2 underground, generic spacing
+.byte 8
+.byte 8,1,10,$20
+.byte 34,1,10,$20
+.byte 60,1,10,$20
+.byte 86,1,10,$20
+.byte 112,1,10,$20
+.byte 138,1,10,$20
+.byte 164,1,10,$20
+.byte 190,1,10,$20
+.res 32
+; slot 13: 7-4 castle, empty means stock castle
+.byte 0
+.res 64
+; slot 14: 8-2 underground, generic spacing
+.byte 8
+.byte 8,1,10,$20
+.byte 34,1,10,$20
+.byte 60,1,10,$20
+.byte 86,1,10,$20
+.byte 112,1,10,$20
+.byte 138,1,10,$20
+.byte 164,1,10,$20
+.byte 190,1,10,$20
+.res 32
+; slot 15: 8-4 castle, empty means stock castle
+.byte 0
+.res 64
+; slot 16: generic underground, bonus areas
+.byte 8
+.byte 8,1,10,$20
+.byte 34,1,10,$20
+.byte 60,1,10,$20
+.byte 86,1,10,$20
+.byte 112,1,10,$20
+.byte 138,1,10,$20
+.byte 164,1,10,$20
+.byte 190,1,10,$20
+.res 32
+
+slotPtrs:
+.word lightSlots, lightSlots+65, lightSlots+130, lightSlots+195
+.word lightSlots+260, lightSlots+325, lightSlots+390, lightSlots+455
+.word lightSlots+520, lightSlots+585, lightSlots+650, lightSlots+715
+.word lightSlots+780, lightSlots+845, lightSlots+910, lightSlots+975
+.word lightSlots+1040

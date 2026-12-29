@@ -42,7 +42,8 @@ copyByte:
         inc $03
         dex
         bne copyPage
-        ; clear lighting state $6900-$6AFF (code and tables end below $6900)
+        ; clear lighting state $6900-$6AFF (code ends below $6900,
+        ; palettes and light tables sit at $6B00 and must survive)
         lda #$00
         sta $02
         lda #$69

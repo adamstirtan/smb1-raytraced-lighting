@@ -1,8 +1,15 @@
-# Browser playtest
+# Light editor and browser playtest
 
 Play it: https://adamstirtan.github.io/smb1-raytraced-lighting/
 
-The page bundles no ROM. Open your patched ROM
+Edit tab: open your original ROM once. The editor renders
+underground and castle levels (1-2, 4-2, 1-4 to 8-4) from it,
+you place fixed lamps with live shading preview, and Build &
+Play builds a patched ROM in the browser and warps the emulator
+to the edited level. Build patched ROM downloads the file.
+Layouts persist in localStorage and export/import as JSON.
+
+Play tab: the page bundles no ROM. Open your patched ROM
 (`smb1-lighting-patched.nes`, the larger MMC3 build, about 272 KB)
 once, by file picker or drag and drop. It is remembered in
 IndexedDB in that browser on that device only, never uploaded, and
@@ -28,7 +35,14 @@ narrow screens.
 
 ## What is in here
 
-- `index.html`, `style.css`, `app.js`: the app. No build step, no CDN.
+- `index.html`, `style.css`, `app.js`, `editor.js`: the app.
+  No build step, no CDN.
+- `editor-levels.js`: parses level layout, graphics tables, and
+  palettes from the user's ROM at runtime (runs the game's own
+  area parser in a small 6502 sandbox).
+- `patcher.js` + `engine-blob.js`: in-browser ROM builder. The
+  blob is our original lighting engine, regenerated from the 6502
+  sources with `make engine-blob`.
 - `vendor/jsnes.min.js`: JSNES 3.1.0, a JavaScript NES emulator by
   Ben Firshman, https://github.com/bfirsh/jsnes, vendored locally.
 - `vendor/LICENSE-jsnes`: the JSNES license, Apache-2.0.

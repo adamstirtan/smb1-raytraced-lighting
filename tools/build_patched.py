@@ -44,6 +44,10 @@ EXPECTED_SHA256 = "0b3d9e1f01ed1668205bab34d6c82b0e281456e137352e4f36a9b2cfa3b66
 # Underground background palettes redefined as brightness ramp,
 # darkest to brightest. Index 1 is the lightest tile color,
 # index 2 mid, index 3 outline/accent, matching stock tile patterns.
+# Keep in sync with PALETTE_RAMP in web/patcher.js, and with
+# levels 0..2 of castleRamp in src/lighting.s (queued dynamically
+# into lit castles; its level 3 matches the stock colour
+# rotation output there instead, see lighting.s).
 PALETTE_RAMP = [
     0x0F, 0x1C, 0x0C, 0x0F,   # ambient: dim but readable, mood
     0x0F, 0x2C, 0x1C, 0x0F,   # glow at the edge of a lamp pool
@@ -110,8 +114,12 @@ def build(base):
         lighting_src = f.read()
     ram_code, labels = assemble(lighting_src, 0x6000)
     pages = (len(ram_code) + 255) // 256
-    if len(ram_code) > 0x1000:
-        raise SystemExit(f"RAM code {len(ram_code)} bytes overflows state at $6900")
+    if labels["codeEnd"] > 0x6900:
+        raise SystemExit(
+            f"lighting code ends at ${labels['codeEnd']:04X}, "
+            "overlapping state at $6900")
+    if 0x100 + len(ram_code) > 8192:
+        raise SystemExit(f"RAM blob {len(ram_code)} bytes overflows its bank")
     with open(os.path.join(root, "src", "stage2.s")) as f:
         stage2_src = f.read()
     stage2, _ = assemble(stage2_src, 0x8000, defines={"PAGES": pages, "TRAMPOLINE": labels["trampoline"]})

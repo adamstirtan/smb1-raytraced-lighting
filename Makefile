@@ -18,7 +18,14 @@ build/smb-lighting-demo.nes: build/demo.o src/nes.cfg
 	$(LD65) -C src/nes.cfg -o $@ build/demo.o
 
 
+# Assembled lighting engine for the web editor patcher. Regenerate
+# after changing src/lighting.s or src/stage2.s.
+web/engine-blob.js: src/lighting.s src/stage2.s tools/gen_engine_blob.py tools/asm6502.py
+	$(PYTHON) tools/gen_engine_blob.py
+
+engine-blob: web/engine-blob.js
+
 clean:
 	rm -f build/demo.o build/chr.bin build/smb-lighting-demo.nes
 
-.PHONY: all clean
+.PHONY: all clean engine-blob

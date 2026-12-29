@@ -174,6 +174,16 @@ class Assembler:
                     continue
                 if rest.startswith(".org"):
                     pc = self.eval_expr(rest[4:], pc)
+                    if _pass == 1:
+                        # Pad the output so file offsets match the
+                        # assembled addresses (lighting.s places its
+                        # data tables after the state region this way).
+                        target = pc - self.org
+                        if target < len(out):
+                            raise AsmError(
+                                f".org ${pc:04X} moves backwards over "
+                                f"{len(out)} emitted bytes")
+                        out += bytes(target - len(out))
                     continue
                 if rest.startswith(".byte"):
                     vals = [v.strip() for v in rest[5:].split(",") if v.strip()]

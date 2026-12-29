@@ -16,6 +16,7 @@
 const DB_NAME = "smb-lighting-playtest";
 const DB_STORE = "roms";
 const DB_KEY = "patched-rom";
+const DB_ORIGINAL_KEY = "original-rom";
 const AUTOWARP_KEY = "smb-lighting-autowarp";
 const WARP_TARGETS = {
   "1-1": { label: "1-1", world: 0, area: 0, level: 0 },
@@ -297,7 +298,7 @@ function loadRomData(data, name) {
   setStatus(describeRom(name, currentKind));
   showLoadScreen(false);
   drawFrame();
-  setRunning(true);
+  setRunning(!document.getElementById("play-view").hidden);
   return true;
 }
 
@@ -351,7 +352,7 @@ async function warpTo(targetKey) {
   fpsFrames = 0;
   fpsWindowStart = performance.now();
   setStatus(describeRom(currentName, currentKind) + " — warped to " + target.label);
-  setRunning(true);
+  setRunning(!document.getElementById("play-view").hidden);
   return true;
 }
 
@@ -364,28 +365,28 @@ function openDb() {
     req.onerror = () => reject(req.error);
   });
 }
-async function idbGet() {
+async function idbGet(key = DB_KEY) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
-    const req = db.transaction(DB_STORE).objectStore(DB_STORE).get(DB_KEY);
+    const req = db.transaction(DB_STORE).objectStore(DB_STORE).get(key);
     req.onsuccess = () => resolve(req.result || null);
     req.onerror = () => reject(req.error);
   });
 }
-async function idbPut(value) {
+async function idbPut(value, key = DB_KEY) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(DB_STORE, "readwrite");
-    tx.objectStore(DB_STORE).put(value, DB_KEY);
+    tx.objectStore(DB_STORE).put(value, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
 }
-async function idbDelete() {
+async function idbDelete(key = DB_KEY) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(DB_STORE, "readwrite");
-    tx.objectStore(DB_STORE).delete(DB_KEY);
+    tx.objectStore(DB_STORE).delete(key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -506,7 +507,7 @@ autowarpBtn.addEventListener("click", () => {
 forgetBtn.addEventListener("click", async () => {
   forgetBtn.blur();
   warpGeneration++;
-  try { await idbDelete(); } catch (err) {}
+  try { await idbDelete(); await idbDelete(DB_ORIGINAL_KEY); } catch (err) {}
   storedRom = false;
   loaded = false;
   currentBytes = null;
@@ -573,6 +574,8 @@ const KEY_MAP = {
 };
 
 document.addEventListener("keydown", (e) => {
+  if (document.getElementById("play-view").hidden) return;
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
   if (e.code === "Space") {
     if (!/INPUT|LABEL/.test(document.activeElement.tagName)) {
       e.preventDefault();
@@ -588,6 +591,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 document.addEventListener("keyup", (e) => {
+  if (document.getElementById("play-view").hidden) return;
   const button = KEY_MAP[e.code];
   if (button !== undefined) {
     e.preventDefault();
@@ -680,6 +684,43 @@ window.__playtest = {
       marioLight: m[0x6927], enemyLight: m[0x6929],
       oamLamp: Array.from(m.slice(0x260, 0x280)),
     };
+  },
+};
+
+// --- Tabs + editor bridge -------------------------------------------
+function showView(which) {
+  document.getElementById("edit-view").hidden = which !== "edit";
+  document.getElementById("play-view").hidden = which !== "play";
+  document.getElementById("tab-edit").setAttribute("aria-selected", String(which === "edit"));
+  document.getElementById("tab-play").setAttribute("aria-selected", String(which === "play"));
+  if (which !== "play" && running) setRunning(false);
+  if (which === "play" && loaded) setRunning(true);
+}
+document.getElementById("tab-edit").addEventListener("click", () => showView("edit"));
+document.getElementById("tab-play").addEventListener("click", () => showView("play"));
+
+// Warp to an arbitrary target {world, area, level, label} using the
+// same RAM warp as the fixed buttons.
+async function warpToTarget(target) {
+  const key = target.label;
+  WARP_TARGETS[key] = target;
+  return warpTo(key);
+}
+
+window.__lab = {
+  showView, warpToTarget, loadRomData, identifyRom, isNesRom,
+  idbGet, idbPut, idbDelete, DB_ORIGINAL_KEY,
+  async loadBuiltRom(bytes, target) {
+    if (!loadRomData(bytes, "smb1-lighting-patched.nes")) return false;
+    try {
+      await idbPut({ name: "smb1-lighting-patched.nes",
+        bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+        savedAt: Date.now() });
+      storedRom = true;
+    } catch (err) {}
+    showView("play");
+    if (target) await warpToTarget(target);
+    return true;
   },
 };
 
