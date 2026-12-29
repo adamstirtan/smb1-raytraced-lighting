@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMB1 Lighting Lab: browser playtest</title>
+<meta name="description" content="Playtest the NES tile-grid lighting demo in your browser. Original demo ROM included. Load your own ROM locally, it never leaves your machine.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <div>
+      <h1>SMB1 Lighting Lab</h1>
+      <p>Tile-grid occlusion lighting, playtest build</p>
+    </div>
+  </div>
+  <div class="status" role="status" aria-live="polite">
+    <span id="rom-name">Loading demo…</span>
+    <span class="dot" aria-hidden="true"></span>
+    <span id="fps">-- fps</span>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="stage" id="stage" aria-label="Emulator screen. Drop a .nes ROM file here to load it locally.">
+    <div id="nes"></div>
+    <div class="drop-hint" id="drop-hint">Drop a .nes file to load it. It stays in your browser.</div>
+  </section>
+
+  <aside class="rail">
+    <div class="controls" role="group" aria-label="Emulator controls">
+      <button id="btn-pause" type="button">Pause</button>
+      <button id="btn-step" type="button">Step frame</button>
+      <button id="btn-reset" type="button">Reset</button>
+      <button id="btn-shot" type="button">Screenshot</button>
+      <button id="btn-demo" type="button">Reload demo</button>
+      <label class="file-btn" for="rom-file">Open your ROM…</label>
+      <input id="rom-file" type="file" accept=".nes,application/octet-stream" hidden>
+    </div>
+
+    <section class="panel" aria-labelledby="demo-heading">
+      <h2 id="demo-heading">The demo</h2>
+      <p>An underground chamber, original art, a swinging lamp. Solid tiles block the light, so shadows sweep as the lamp moves. Press <kbd>Z</kbd> (the B button) to break the cracked floor block and watch light fall through the hole. Press it again to restore the block.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="keys-heading">
+      <h2 id="keys-heading">Keyboard</h2>
+      <table>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td><td>D-pad, move the explorer</td></tr>
+        <tr><td><kbd>Z</kbd></td><td>B button, break / restore block</td></tr>
+        <tr><td><kbd>X</kbd></td><td>A button</td></tr>
+        <tr><td><kbd>Enter</kbd></td><td>Start</td></tr>
+        <tr><td><kbd>Right Ctrl</kbd></td><td>Select</td></tr>
+        <tr><td><kbd>Space</kbd></td><td>Pause / resume</td></tr>
+      </table>
+      <p class="note">A gamepad works too. If a ROM you load has sound and you hear nothing, click the page once so the browser allows audio.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="privacy-heading">
+      <h2 id="privacy-heading">Your ROM stays yours</h2>
+      <p>The demo ROM bundled here is original code and art from this project. If you open your own ROM, for example your copy of Super Mario Bros., the file is read by your browser and run locally. It is never uploaded, stored, or sent anywhere.</p>
+    </section>
+
+    <div class="touch" aria-label="Touch controls">
+      <div class="dpad">
+        <button type="button" data-btn="BUTTON_UP" class="t-up" aria-label="Up">▲</button>
+        <button type="button" data-btn="BUTTON_LEFT" class="t-left" aria-label="Left">◀</button>
+        <button type="button" data-btn="BUTTON_RIGHT" class="t-right" aria-label="Right">▶</button>
+        <button type="button" data-btn="BUTTON_DOWN" class="t-down" aria-label="Down">▼</button>
+      </div>
+      <div class="ab">
+        <button type="button" data-btn="BUTTON_B" aria-label="B button, break block">B</button>
+        <button type="button" data-btn="BUTTON_A" aria-label="A button">A</button>
+      </div>
+      <div class="ss">
+        <button type="button" data-btn="BUTTON_SELECT">Select</button>
+        <button type="button" data-btn="BUTTON_START">Start</button>
+      </div>
+    </div>
+
+    <footer>
+      <p>Emulator: <a href="https://github.com/bfirsh/jsnes">JSNES</a> 3.1.0, Apache-2.0, vendored locally. <a href="vendor/LICENSE-jsnes">License</a>. Project: <a href="https://github.com/adamstirtan/smb1-raytraced-lighting">smb1-raytraced-lighting</a>.</p>
+    </footer>
+  </aside>
+</main>
+
+<script src="vendor/jsnes.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

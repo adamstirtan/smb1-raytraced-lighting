@@ -33,14 +33,29 @@ is not done yet, so there is no SMB1 patch release.
 See [docs/POC.md](docs/POC.md) for what the demo proves and its
 limitations.
 
+## Playtest in your browser
+
+https://adamstirtan.github.io/smb1-raytraced-lighting/
+
+The demo runs in the page, no emulator install needed. Arrow keys
+move the explorer, Z is the B button and breaks or restores the
+cracked block so light falls through the hole, X is A, Enter is
+Start, Space pauses. You can also open your own ROM file, for
+example a patched build of your own legally obtained copy: it is
+read and emulated locally in your browser and never uploaded.
+See [web/README.md](web/README.md) for details.
+
 See [docs/INVENTORY.md](docs/INVENTORY.md) for the base ROM inventory
 used for patch targeting, and [docs/BUILDING.md](docs/BUILDING.md) for
 build notes.
 
 ## ROM not included
 
-This repository contains no ROM, no Nintendo assets, no CHR dumps, and
-no screenshots. No game data is distributed here.
+This repository contains no Nintendo ROM, no Nintendo assets, no CHR
+dumps, and no screenshots. No Nintendo game data is distributed here.
+The single exception is `web/demo.nes`, the browser playtest demo,
+which is original code and original placeholder art written for this
+project.
 
 To use any patch from this project you must bring your own legally
 obtained ROM of Super Mario Bros. The patch is applied to your copy,

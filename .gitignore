@@ -2,6 +2,9 @@
 # This repo ships code and patches only. Bring your own legally
 # obtained ROM.
 *.nes
+# Sole exception: the web playtest demo ROM is original code and art
+# written for this project, no Nintendo data. See web/README.md.
+!web/demo.nes
 *.smc
 *.sfc
 *.gb

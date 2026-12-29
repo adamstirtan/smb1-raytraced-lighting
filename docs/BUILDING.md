@@ -22,6 +22,20 @@ python3 tools/capture.py build/smb-lighting-demo.nes /tmp/shots
 
 Screenshots are for local review and are not committed by default.
 
+## Browser playtest
+
+`web/` is a static app, no build step. It vendors JSNES 3.1.0
+(Apache-2.0) and the committed original demo ROM `web/demo.nes`.
+After changing the demo, refresh that copy and commit it:
+
+```sh
+make web-demo
+```
+
+Serve locally with `python3 -m http.server 8000` inside `web/`.
+GitHub Pages deploys automatically on pushes to `main` that touch
+`web/`. See [../web/README.md](../web/README.md).
+
 ## Ground rules
 
 - The base SMB1 ROM is never committed. Keep your legally obtained
