@@ -1,0 +1,26 @@
+# ROMs and game data: never commit these.
+# This repo ships code and patches only. Bring your own legally
+# obtained ROM.
+*.nes
+*.smc
+*.sfc
+*.gb
+*.gba
+*.chr
+
+# Save data and emulator states
+*.sav
+*.state
+*.srm
+
+# Build output and patched ROMs
+build/
+*.patched.nes
+*-patched.nes
+patched/
+out/
+
+# Editor and OS noise
+.DS_Store
+*.swp
+*~
