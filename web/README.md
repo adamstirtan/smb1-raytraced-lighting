@@ -9,6 +9,14 @@ Play builds a patched ROM in the browser and warps the emulator
 to the edited level. Build patched ROM downloads the file.
 Layouts persist in localStorage and export/import as JSON.
 
+Panning the level map: drag the Level position slider under the
+map (Start and End jump to either end), Shift+scroll or a
+horizontal trackpad swipe, hold Space and drag the map, or click
+the map and use the left and right arrow keys. Amber numbered
+circles are the lights you placed; drag them to move. Teal
+circles are enemy spawn markers, where enemies appear in the
+game, and the Map legend panel can hide them.
+
 Play tab: the page bundles no ROM. Open your patched ROM
 (`smb1-lighting-patched.nes`, the larger MMC3 build, about 272 KB)
 once, by file picker or drag and drop. It is remembered in

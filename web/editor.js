@@ -11,6 +11,9 @@
   const canvas = $("map");
   const ctx = canvas.getContext("2d");
   const statusEl = $("ed-status");
+  const wrap = $("map-wrap");
+  const panSlider = $("ed-pan");
+  const panLabel = $("ed-pan-label");
   const LAYOUT_KEY = "smb-lighting-layout-v1";
   const CELL = 16; // metatile pixels at zoom 1
 
@@ -52,6 +55,9 @@
   let zoom = 2;
   let addMode = false;
   let drag = null;
+  let panDrag = null;
+  let spaceDown = false;
+  let showEnemies = true;
   let undoStack = [];
 
   function defaultLayout() {
@@ -80,6 +86,40 @@
     return layout.levels[levelId];
   }
   function setStatus(text) { statusEl.textContent = text; }
+
+  // --- Map panning ------------------------------------------------------
+  // The map is one wide canvas inside a scroll container. The slider
+  // under it is the obvious control; scroll position and slider stay
+  // in sync whichever way the user pans (slider, wheel, Space-drag,
+  // arrow keys, light list, native scrollbar).
+  function syncPan() {
+    const max = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+    panSlider.max = String(max);
+    panSlider.disabled = max === 0;
+    if (document.activeElement !== panSlider) {
+      panSlider.value = String(Math.round(wrap.scrollLeft));
+    }
+    if (area) {
+      const col = Math.max(0, Math.min(area.width - 1,
+        Math.round((wrap.scrollLeft - 16) / (CELL * zoom))));
+      const screens = Math.max(1, Math.ceil(area.width / 16));
+      const screen = Math.min(screens, Math.floor(col / 16) + 1);
+      panLabel.textContent = `column ${col} of ${area.width} · screen ${screen} of ${screens}`;
+    } else {
+      panLabel.textContent = "column 0";
+    }
+  }
+  wrap.addEventListener("scroll", syncPan, { passive: true });
+  window.addEventListener("resize", syncPan);
+  panSlider.addEventListener("input", () => {
+    wrap.scrollLeft = Number(panSlider.value);
+    syncPan();
+  });
+  $("ed-pan-start").addEventListener("click", () => { wrap.scrollLeft = 0; syncPan(); });
+  $("ed-pan-end").addEventListener("click", () => {
+    wrap.scrollLeft = wrap.scrollWidth;
+    syncPan();
+  });
   function pushUndo() {
     undoStack.push(JSON.stringify(layout));
     if (undoStack.length > 60) undoStack.shift();
@@ -224,8 +264,8 @@
         }
       }
     }
-    // Enemy markers.
-    if (area.enemies) {
+    // Enemy spawn markers (teal circles, see legend in the rail).
+    if (showEnemies && area.enemies) {
       ctx.fillStyle = "rgba(57,194,176,.9)";
       for (const e of area.enemies) {
         ctx.beginPath();
@@ -261,6 +301,7 @@
     });
     renderList();
     renderProps();
+    syncPan();
   }
 
   function renderList() {
@@ -303,8 +344,8 @@
     selected = i;
     render();
     if (scroll && lights()[i]) {
-      const wrap = $("map-wrap");
       wrap.scrollLeft = Math.max(0, lights()[i].col * CELL * zoom - wrap.clientWidth / 2);
+      syncPan();
     }
   }
 
@@ -330,8 +371,11 @@
     }
     selected = lights().length ? 0 : -1;
     render();
+    wrap.scrollLeft = 0;
+    syncPan();
     setStatus(`${levelId}: ${area.width} columns wide, ${lights().length} lights. ` +
-      "Click a tile to place, drag lights to move.");
+      "Drag the slider under the map to pan. Click a tile to place a light, drag amber lamps to move them. " +
+      "Teal circles are enemy spawn markers.");
   }
 
   // --- ROM loading ----------------------------------------------------
@@ -386,9 +430,27 @@
     });
     return best;
   }
+  function enemyAt(cell) {
+    if (!showEnemies || !area || !area.enemies) return null;
+    for (const e of area.enemies) {
+      if (Math.hypot(e.col * CELL + 8 - cell.px, e.row * CELL + 8 - cell.py) < 10) return e;
+    }
+    return null;
+  }
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
     if (!area) return;
     canvas.focus();
+    // Pan drag: hold Space, or middle / right mouse button. This is
+    // checked first so a pan never places or moves a light.
+    if (spaceDown || e.button === 1 || e.button === 2) {
+      e.preventDefault();
+      panDrag = { x: e.clientX, scrollLeft: wrap.scrollLeft };
+      canvas.setPointerCapture(e.pointerId);
+      canvas.classList.add("panning");
+      return;
+    }
+    if (e.button !== 0) return;
     const cell = eventCell(e);
     const hit = lightAt(cell);
     if (hit >= 0 && !addMode) {
@@ -419,7 +481,25 @@
     setStatus(`Light placed at column ${light.col}, row ${light.row}. Drag to move, radius in the side panel.`);
   });
   canvas.addEventListener("pointermove", (e) => {
-    if (!drag || !area) return;
+    if (panDrag) {
+      wrap.scrollLeft = panDrag.scrollLeft - (e.clientX - panDrag.x);
+      syncPan();
+      return;
+    }
+    if (!area) return;
+    if (!drag) {
+      // Hover hints: cursor + tooltip name what is under the pointer.
+      const cell = eventCell(e);
+      const hit = lightAt(cell);
+      const enemy = hit < 0 ? enemyAt(cell) : null;
+      canvas.style.cursor = spaceDown ? "grab" : hit >= 0 ? "grab" : "crosshair";
+      canvas.title = hit >= 0
+        ? `Light ${hit + 1} at column ${lights()[hit].col}, row ${lights()[hit].row}. Drag to move.`
+        : enemy
+          ? `Enemy spawn marker (type id ${enemy.type}) at column ${enemy.col}, row ${enemy.row}. Not a light.`
+          : "";
+      return;
+    }
     const cell = eventCell(e);
     const light = lights()[drag.index];
     const col = Math.max(0, Math.min(area.width - 1, cell.col));
@@ -430,7 +510,12 @@
       render();
     }
   });
+  function endPan() {
+    panDrag = null;
+    canvas.classList.remove("panning");
+  }
   canvas.addEventListener("pointerup", () => {
+    if (panDrag) { endPan(); return; }
     if (drag && drag.moved) {
       const light = lights()[drag.index];
       lights().sort((a, b) => a.col - b.col);
@@ -440,11 +525,50 @@
     }
     drag = null;
   });
+  canvas.addEventListener("pointercancel", () => { endPan(); drag = null; });
+  // Horizontal wheel / trackpad swipe, and Shift+vertical wheel, pan
+  // the map. Plain vertical wheel is left alone so the page rails
+  // still scroll normally.
+  canvas.addEventListener("wheel", (e) => {
+    const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    if (!e.shiftKey && !horizontal) return;
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 16 : 1;
+    wrap.scrollLeft += (e.shiftKey && !horizontal ? e.deltaY : e.deltaX) * unit;
+    syncPan();
+  }, { passive: false });
   canvas.addEventListener("keydown", (e) => {
     if ((e.key === "Delete" || e.key === "Backspace") && selected >= 0) {
       e.preventDefault();
       deleteSelected();
+      return;
     }
+    if (e.code === "Space") {
+      e.preventDefault();
+      spaceDown = true;
+      canvas.classList.add("pan-ready");
+      canvas.style.cursor = "grab";
+      return;
+    }
+    const step = CELL * zoom * (e.shiftKey ? 16 : 8);
+    if (e.key === "ArrowRight") { e.preventDefault(); wrap.scrollLeft += step; }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); wrap.scrollLeft -= step; }
+    else if (e.key === "Home") { e.preventDefault(); wrap.scrollLeft = 0; }
+    else if (e.key === "End") { e.preventDefault(); wrap.scrollLeft = wrap.scrollWidth; }
+    else return;
+    syncPan();
+  });
+  canvas.addEventListener("keyup", (e) => {
+    if (e.code === "Space") {
+      spaceDown = false;
+      canvas.classList.remove("pan-ready");
+      canvas.style.cursor = "";
+    }
+  });
+  window.addEventListener("blur", () => {
+    spaceDown = false;
+    canvas.classList.remove("pan-ready");
+    endPan();
   });
   function deleteSelected() {
     if (selected < 0) return;
@@ -483,8 +607,19 @@
     render();
   });
   $("ed-zoom").addEventListener("input", (e) => {
+    // Keep the column at the centre of the view centred across zoom.
+    const centreCol = (wrap.scrollLeft + wrap.clientWidth / 2) / (CELL * zoom);
     zoom = Number(e.target.value);
     render();
+    wrap.scrollLeft = Math.max(0, centreCol * CELL * zoom - wrap.clientWidth / 2);
+    syncPan();
+  });
+  $("ed-enemies").addEventListener("change", (e) => {
+    showEnemies = e.target.checked;
+    render();
+    setStatus(showEnemies
+      ? "Enemy spawn markers shown: the teal circles are where enemies appear."
+      : "Enemy spawn markers hidden.");
   });
   $("ed-delete").addEventListener("click", deleteSelected);
   $("ed-radius").addEventListener("input", (e) => {
@@ -596,7 +731,9 @@
     get layout() { return layout; },
     get selected() { return selected; },
     get hasRom() { return !!originalRom; },
-    lights, render, parseCurrent, buildRom, loadOriginal,
+    get showEnemies() { return showEnemies; },
+    get scrollLeft() { return wrap.scrollLeft; },
+    lights, render, parseCurrent, buildRom, loadOriginal, syncPan,
     setLevel(id) { levelId = id; levelSelect.value = id; parseCurrent(); },
   };
 })();

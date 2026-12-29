@@ -52,7 +52,7 @@
     </div>
     <div class="map-wrap" id="map-wrap">
       <canvas id="map" width="960" height="416" tabindex="0"
-        aria-label="Level map. Click empty tile to place a light, drag lights to move, Delete key removes selected light."></canvas>
+        aria-label="Level map. Click empty tile to place a light, drag lights to move, Delete key removes selected light. Pan with the slider below the map, Shift and scroll wheel, holding Space and dragging, or the left and right arrow keys."></canvas>
       <div class="load-screen" id="ed-load-screen">
         <h2>Open your original ROM once</h2>
         <p>The editor reads the level layout and graphics from your own <strong>Super Mario Bros.</strong> ROM, in this browser only. Nothing is uploaded, and no Nintendo data is included in this page. The ROM is remembered locally so the editor opens ready next visit.</p>
@@ -60,6 +60,16 @@
         <p class="note">Already stored a patched ROM for playtesting? The editor still needs the original 40 KB file to read clean level data and to build from.</p>
       </div>
     </div>
+    <div class="pan-bar">
+      <button id="ed-pan-start" type="button" title="Jump to the start of the level">Start</button>
+      <label class="pan-slider">Level position
+        <input id="ed-pan" type="range" min="0" max="0" step="1" value="0"
+          aria-label="Pan the level map left and right">
+      </label>
+      <span class="pan-label" id="ed-pan-label">column 0</span>
+      <button id="ed-pan-end" type="button" title="Jump to the end of the level">End</button>
+    </div>
+    <p class="editor-hint">Pan: drag the slider, Shift+scroll, hold <kbd>Space</kbd> and drag the map, or use <kbd>←</kbd> <kbd>→</kbd> with the map clicked. Click a tile to place a light; drag an amber lamp to move it.</p>
     <p class="editor-status" id="ed-status" role="status" aria-live="polite">Load the original ROM to start placing lights.</p>
   </section>
 
@@ -90,6 +100,16 @@
     <section class="panel" aria-labelledby="list-heading">
       <h2 id="list-heading">Lights in this level</h2>
       <ol class="light-list" id="ed-list"></ol>
+    </section>
+    <section class="panel" aria-labelledby="legend-heading">
+      <h2 id="legend-heading">Map legend</h2>
+      <ul class="legend">
+        <li><span class="legend-dot lamp" aria-hidden="true">1</span> Light you placed. Drag to move it. A white ring means it is selected.</li>
+        <li><span class="legend-dot enemy" aria-hidden="true"></span> Teal circle: enemy spawn marker, where an enemy appears in the game. Not a light. Hover one for its type id.</li>
+      </ul>
+      <label class="field check">
+        <input id="ed-enemies" type="checkbox" checked> Show enemy markers
+      </label>
     </section>
     <section class="panel" aria-labelledby="how-heading">
       <h2 id="how-heading">Loop</h2>
