@@ -74,6 +74,9 @@ shot('entrance-lamp');
 check('underground lighting active', m()[0x6907] === 1 && m()[0x74e] === 2);
 check('entrance lamp at world col 8 active', [...m().slice(0x6940, 0x6943)].includes(8));
 check('Mario dim at entrance', m()[0x6927] <= 1, 'level ' + m()[0x6927]);
+check('two entrance Goombas spawned and lit',
+  [0, 1].every((s) => m()[0x0f + s] && m()[0x16 + s] === 0x06) && m()[0x6929] >= 1,
+  'enemyLev ' + m()[0x6929]);
 
 // Idle timing: game frame counter should advance every frame.
 let advanced = 0, prev = m()[0x09];
@@ -127,6 +130,74 @@ state('second lamp settled');
 shot('second-lamp');
 check('second lamp at world col 34 active', [...m().slice(0x6940, 0x6943)].includes(34));
 check('Mario brighter under second lamp', m()[0x6927] >= 2, 'level ' + m()[0x6927]);
+
+// Power-up regression, fresh instances. The mushroom in enemy
+// slot 5 froze the game: sampleSprites kept its slot counter in
+// a scratch variable that cellLevel overwrote with distance, and
+// distance 4 from the entrance lamp looped slot 5 forever.
+// Mario is placed under the block (the two entrance Goombas are
+// verified above and walk away left; invincibility covers contact).
+function powerupTest(name, col, big, expectId) {
+  let fb2 = null;
+  const n2 = new jsnes.NES({ onFrame: (f) => { fb2 = f; }, onAudioSample: () => {} });
+  n2.loadROM(rom);
+  const mm = () => n2.cpu.mem;
+  const fr = (btns = []) => {
+    mm()[0x79e] = 0xff;
+    btns.forEach((b) => n2.buttonDown(1, b));
+    n2.frame();
+    btns.forEach((b) => n2.buttonUp(1, b));
+  };
+  const frs = (n, btns = []) => { for (let i = 0; i < n; i++) fr(btns); };
+  frs(120);
+  mm()[0x75f] = 0; mm()[0x760] = 1; mm()[0x75c] = 1;
+  frs(10, [B.BUTTON_START]);
+  frs(700);
+  if (big) { mm()[0x756] = 1; mm()[0x754] = 0; mm()[0xce] = 160; }
+  mm()[0x6d] = 0; mm()[0x86] = col * 16; mm()[0x57] = 0; mm()[0x705] = 0;
+  frs(50);
+  const coinsBefore = mm()[0x75e];
+  frs(30, [B.BUTTON_A]); // jump, hit the block
+  let saw = false, advanced = 0, prevCtr = mm()[0x09];
+  for (let i = 0; i < 180; i++) {
+    fr([]);
+    if (mm()[0x0f + 5] && mm()[0x16 + 5] === expectId) saw = true;
+    if (mm()[0x09] !== prevCtr) advanced++;
+    prevCtr = mm()[0x09];
+    if (i === 10 && name === 'mushroom') {
+      const buf = Buffer.alloc(256 * 240 * 3);
+      for (let p = 0; p < 256 * 240; p++) {
+        const v = fb2[p];
+        buf[p * 3] = v & 0xff; buf[p * 3 + 1] = (v >> 8) & 0xff; buf[p * 3 + 2] = (v >> 16) & 0xff;
+      }
+      fs.writeFileSync(path.join(outDir, 'mushroom-emerging.ppm'),
+        Buffer.concat([Buffer.from('P6\n256 240\n255\n'), buf]));
+      console.log('shot mushroom-emerging');
+    }
+  }
+  check(name + ' emerges without freeze', advanced >= 160, advanced + '/180 frames advanced');
+  if (expectId) check(name + ' spawned in slot 5', saw);
+  return { n2, mm, fr, frs, coinsBefore };
+}
+{
+  const t = powerupTest('mushroom', 10, false, 0x2e);
+  t.frs(240, [B.BUTTON_RIGHT]); // chase it down and collect
+  check('mushroom collected, Mario big', t.mm()[0x756] >= 1, 'status ' + t.mm()[0x756]);
+}
+{
+  // Flower shares object id $2e with the mushroom; type is elsewhere.
+  const t = powerupTest('fire flower', 10, true, 0x2e);
+  // Flower sits on the blocks; place Mario on it to collect.
+  t.mm()[0x6d] = t.mm()[0x6e + 5]; t.mm()[0x86] = t.mm()[0x87 + 5];
+  t.mm()[0xce] = t.mm()[0xcf + 5];
+  t.frs(60);
+  check('fire flower collected', t.mm()[0x756] >= 2, 'status ' + t.mm()[0x756]);
+}
+{
+  const t = powerupTest('coin block', 11, false, 0);
+  check('coin block tallied', t.mm()[0x75e] > t.coinsBefore,
+    t.coinsBefore + ' -> ' + t.mm()[0x75e]);
+}
 
 console.log(failures ? failures + ' FAILURES' : 'ALL CHECKS PASS', 'screenshots in', outDir);
 process.exit(failures ? 1 : 0);

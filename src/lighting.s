@@ -84,6 +84,8 @@
 .define V_HALF      $6933
 .define V_LASTLEFT  $6934
 .define V_CACHEOK   $6935
+.define V_ENEMYSLOT $6936
+.define V_DIST      $6937
 .define ACTCOL      $6940
 .define ACTROW      $6943
 .define ACTRAD      $6946
@@ -416,19 +418,19 @@ candidateLevel:
         lsr
         clc
         adc Z_ADX               ; d
-        sta V_TMP
+        sta V_DIST              ; dedicated, never a caller counter
         lda V_LAMPRAD
         sec
         sbc #$07
-        cmp V_TMP
+        cmp V_DIST
         bcs cand3
         lda V_LAMPRAD
         sec
         sbc #$04
-        cmp V_TMP
+        cmp V_DIST
         bcs cand2
         lda V_LAMPRAD
-        cmp V_TMP
+        cmp V_DIST
         bcc candDone
         lda #$01
         sta V_CANDLEVEL
@@ -668,9 +670,13 @@ marioRowOk:
         sta V_NORAY
         lda #$00
         sta V_ENEMYMAX
-        sta V_TMP               ; enemy slot 0..5
+        sta V_ENEMYSLOT         ; enemy slot 0..5, dedicated:
+                                ; cellLevel clobbers scratch vars,
+                                ; a shared counter here looped
+                                ; forever on the mushroom in
+                                ; slot 5 at distance 4
 enemyLoop:
-        ldx V_TMP
+        ldx V_ENEMYSLOT
         lda $000F,x             ; Enemy_Flag
         beq enemyNext
         lda $006E,x             ; Enemy_PageLoc
@@ -713,8 +719,8 @@ enemyRowOk:
         bcc enemyNext
         sta V_ENEMYMAX
 enemyNext:
-        inc V_TMP
-        lda V_TMP
+        inc V_ENEMYSLOT
+        lda V_ENEMYSLOT
         cmp #$06
         bcc enemyLoop
         lda V_ENEMYMAX

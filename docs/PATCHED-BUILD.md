@@ -143,6 +143,14 @@ asserts, with screenshots:
   level 2 on approach. Scroll timing matches stock within a frame.
 - The patched ROM loads in the browser playtest, which autoloads
   it from IndexedDB and warps to 1-2.
+- Power-up regression in fresh instances: mushroom emerges from
+  the first 1-2 question block and is collected, fire flower
+  emerges for big Mario and is collected, coin block tallies.
+  This guards a real freeze: sprite sampling kept its enemy slot
+  counter in a scratch variable that the distance calculation
+  overwrote, and the mushroom in slot 5 at distance 4 from the
+  entrance lamp looped forever. The slot counter and distance now
+  have dedicated state bytes.
 
 ## Limitations
 
