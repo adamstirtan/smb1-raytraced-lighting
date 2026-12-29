@@ -17,12 +17,8 @@ build/demo.o: src/demo.s src/generated.inc build/chr.bin
 build/smb-lighting-demo.nes: build/demo.o src/nes.cfg
 	$(LD65) -C src/nes.cfg -o $@ build/demo.o
 
-# Refresh the committed browser-playtest demo ROM from a fresh build.
-# web/demo.nes is original code and art, the one .nes allowed in git.
-web-demo: build/smb-lighting-demo.nes
-	cp build/smb-lighting-demo.nes web/demo.nes
 
 clean:
 	rm -f build/demo.o build/chr.bin build/smb-lighting-demo.nes
 
-.PHONY: all clean web-demo
+.PHONY: all clean

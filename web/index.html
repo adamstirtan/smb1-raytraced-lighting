@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SMB1 Lighting Lab: browser playtest</title>
-<meta name="description" content="Playtest the NES tile-grid lighting demo in your browser. Original demo ROM included. Load your own ROM locally, it never leaves your machine.">
+<meta name="description" content="Playtest the SMB1 lighting hack in your browser. Open your patched ROM once, it is remembered locally in your browser and auto-warps to 1-2. No ROM is included or uploaded.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='14' cy='16' r='10' fill='none' stroke='%23f2b04a' stroke-width='3'/%3E%3Ccircle cx='24' cy='22' r='4' fill='%2339c2b0'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -18,7 +18,7 @@
     </div>
   </div>
   <div class="status" role="status" aria-live="polite">
-    <span id="rom-name">Loading demo…</span>
+    <span id="rom-name">No ROM stored yet</span>
     <span class="dot" aria-hidden="true"></span>
     <span id="fps">-- fps</span>
   </div>
@@ -27,7 +27,13 @@
 <main class="layout">
   <section class="stage" id="stage" aria-label="Emulator screen. Drop a .nes ROM file here to load it locally.">
     <div id="nes"></div>
-    <div class="drop-hint" id="drop-hint">Drop a .nes file to load it. It stays in your browser.</div>
+    <div class="load-screen" id="load-screen">
+      <h2>Open your patched ROM once</h2>
+      <p>This page does not include Super Mario Bros. Open <strong>smb1-lighting-patched.nes</strong> and it will be remembered in this browser, on this device only, then auto-warp straight to 1-2 on every visit.</p>
+      <label class="file-btn primary" for="rom-file">Open patched ROM…</label>
+      <p class="note">Or drag the file onto the screen. Nothing is uploaded. Use Forget stored ROM to remove it.</p>
+    </div>
+    <div class="drop-hint" id="drop-hint">Drop the patched .nes file to load it. It stays in your browser.</div>
   </section>
 
   <aside class="rail">
@@ -36,22 +42,27 @@
       <button id="btn-step" type="button">Step frame</button>
       <button id="btn-reset" type="button">Reset</button>
       <button id="btn-shot" type="button">Screenshot</button>
-      <button id="btn-demo" type="button">Reload demo</button>
       <button id="btn-sound" type="button" aria-pressed="false">Sound: off</button>
-      <label class="file-btn" for="rom-file">Open your ROM…</label>
+      <button id="btn-autowarp" type="button" aria-pressed="true">Auto-warp 1-2: on</button>
+      <button class="warp" data-warp="1-1" type="button">Warp 1-1</button>
+      <button class="warp" data-warp="1-2" type="button">Warp 1-2</button>
+      <button class="warp" data-warp="1-4" type="button">Warp 1-4 castle</button>
+      <button id="btn-forget" type="button">Forget stored ROM</button>
+      <label class="file-btn" for="rom-file">Open patched ROM…</label>
       <input id="rom-file" type="file" accept=".nes,application/octet-stream" hidden>
     </div>
 
-    <section class="panel" aria-labelledby="demo-heading">
-      <h2 id="demo-heading">The demo</h2>
-      <p>An underground chamber, original art, a swinging lamp. Solid tiles block the light, so shadows sweep as the lamp moves. Press <kbd>Z</kbd> (the B button) to break the cracked floor block and watch light fall through the hole. Press it again to restore the block.</p>
+    <section class="panel" aria-labelledby="playtest-heading">
+      <h2 id="playtest-heading">Playtest</h2>
+      <p>Open the patched ROM once. It is stored in IndexedDB in this browser and auto-warps to 1-2, where the swinging lamp lighting is active. Warp buttons jump straight to 1-1, 1-2, or the 1-4 castle.</p>
+      <p class="note">If the status line says stock ROM, that file has no lighting. The patched file is the larger MMC3 build, about 272 KB.</p>
     </section>
 
     <section class="panel" aria-labelledby="keys-heading">
       <h2 id="keys-heading">Keyboard</h2>
       <table>
-        <tr><td><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td><td>D-pad, move the explorer</td></tr>
-        <tr><td><kbd>Z</kbd></td><td>B button, break / restore block</td></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td><td>D-pad, move Mario</td></tr>
+        <tr><td><kbd>Z</kbd></td><td>B button, run / fire</td></tr>
         <tr><td><kbd>X</kbd></td><td>A button</td></tr>
         <tr><td><kbd>Enter</kbd></td><td>Start</td></tr>
         <tr><td><kbd>Right Ctrl</kbd></td><td>Select</td></tr>
@@ -62,7 +73,7 @@
 
     <section class="panel" aria-labelledby="privacy-heading">
       <h2 id="privacy-heading">Your ROM stays yours</h2>
-      <p>The demo ROM bundled here is original code and art from this project. If you open your own ROM, for example your copy of Super Mario Bros., the file is read by your browser and run locally. It is never uploaded, stored, or sent anywhere.</p>
+      <p>No Nintendo ROM is included in this page. Your patched ROM is stored only in IndexedDB in this browser on this device so it can autoload next visit. It is never uploaded or sent anywhere, and Forget stored ROM deletes the local copy.</p>
     </section>
 
     <div class="touch" aria-label="Touch controls">

@@ -25,12 +25,9 @@ Screenshots are for local review and are not committed by default.
 ## Browser playtest
 
 `web/` is a static app, no build step. It vendors JSNES 3.1.0
-(Apache-2.0) and the committed original demo ROM `web/demo.nes`.
-After changing the demo, refresh that copy and commit it:
-
-```sh
-make web-demo
-```
+(Apache-2.0) and bundles no ROM. The user opens their patched ROM
+once; it is remembered in IndexedDB in that browser only and
+auto-warps to 1-2 on later visits.
 
 Serve locally with `python3 -m http.server 8000` inside `web/`.
 GitHub Pages deploys automatically on pushes to `main` that touch

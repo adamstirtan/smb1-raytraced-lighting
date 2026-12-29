@@ -29,7 +29,8 @@ Two builds exist:
 1. A standalone NES lighting demo with original placeholder art:
    swinging lamp, tile-grid occlusion shadows, 4 palette brightness
    levels, and a breakable block that opens a light shaft. This is
-   the build that runs in the browser playtest below.
+   It stays in the repo as source and history; the browser
+   playtest no longer autoloads it.
 2. A patched SMB1 build with the swinging lamp lighting integrated
    into the real game, active in underground areas such as 1-2.
    The game is converted from NROM to MMC3 with PRG RAM, the
@@ -60,12 +61,13 @@ needs an MMC3 board or flash cart with PRG RAM at $6000-$7FFF
 
 https://adamstirtan.github.io/smb1-raytraced-lighting/
 
-The demo runs in the page, no emulator install needed. Arrow keys
-move the explorer, Z is the B button and breaks or restores the
-cracked block so light falls through the hole, X is A, Enter is
-Start, Space pauses. You can also open your own ROM file, for
-example a patched build of your own legally obtained copy: it is
-read and emulated locally in your browser and never uploaded.
+The page includes no Nintendo ROM. Open your patched ROM
+(`smb1-lighting-patched.nes`) once: it is remembered in IndexedDB
+in that browser on that device only, never uploaded, and every
+later visit autoloads it and auto-warps straight to 1-2. Warp
+buttons jump to 1-1, 1-2, or the 1-4 castle, auto-warp can be
+turned off, and Forget stored ROM deletes the local copy. Arrow
+keys move, Z is B, X is A, Enter is Start, Space pauses.
 See [web/README.md](web/README.md) for details.
 
 See [docs/INVENTORY.md](docs/INVENTORY.md) for the base ROM inventory
@@ -75,10 +77,8 @@ build notes.
 ## ROM not included
 
 This repository contains no Nintendo ROM, no Nintendo assets, no CHR
-dumps, and no screenshots. No Nintendo game data is distributed here.
-The single exception is `web/demo.nes`, the browser playtest demo,
-which is original code and original placeholder art written for this
-project.
+dumps, and no screenshots. No Nintendo game data is distributed here,
+and the browser playtest page bundles no ROM at all.
 
 To use any patch from this project you must bring your own legally
 obtained ROM of Super Mario Bros. The patch is applied to your copy,

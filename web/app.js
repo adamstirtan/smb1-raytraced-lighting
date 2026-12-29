@@ -1,6 +1,6 @@
 "use strict";
 
-// Browser playtest for the SMB1 lighting demo.
+// Browser playtest for the SMB1 lighting hack.
 // Emulator core: JSNES 3.1.0 (Apache-2.0), vendored in vendor/.
 // We deliberately do NOT use jsnes.Browser: its frame timer spawns
 // setTimeout catch-up frames and its audio layer runs extra emulation
@@ -9,11 +9,19 @@
 // main thread and freeze the page. This player owns its loop instead:
 // capped accumulator, max frames per tick, audio off by default and
 // never allowed to drive emulation.
-// The bundled demo ROM is original code and art from this project.
-// ROMs opened by the user are read locally and never uploaded.
+// No Nintendo ROM is bundled or uploaded. The user's patched ROM is
+// remembered in IndexedDB in this browser only, so refresh autoloads
+// it and auto-warps to 1-2 without the file picker.
 
-const DEMO_URL = "demo.nes";
-const DEMO_NAME = "Lighting demo (original art)";
+const DB_NAME = "smb-lighting-playtest";
+const DB_STORE = "roms";
+const DB_KEY = "patched-rom";
+const AUTOWARP_KEY = "smb-lighting-autowarp";
+const WARP_TARGETS = {
+  "1-1": { label: "1-1", world: 0, area: 0, level: 0 },
+  "1-2": { label: "1-2", world: 0, area: 1, level: 1 },
+  "1-4": { label: "1-4 castle", world: 0, area: 4, level: 3 },
+};
 const FRAME_MS = 1000 / 60.098;
 const MAX_FRAMES_PER_TICK = 3;
 const MAX_FRAME_DT_MS = 100;
@@ -23,6 +31,9 @@ const fpsEl = document.getElementById("fps");
 const pauseBtn = document.getElementById("btn-pause");
 const soundBtn = document.getElementById("btn-sound");
 const stageEl = document.getElementById("stage");
+const loadScreenEl = document.getElementById("load-screen");
+const autowarpBtn = document.getElementById("btn-autowarp");
+const forgetBtn = document.getElementById("btn-forget");
 const containerEl = document.getElementById("nes");
 
 const canvas = document.createElement("canvas");
@@ -159,7 +170,14 @@ async function setSound(on) {
 let loaded = false;
 let running = false;
 let currentName = "";
+let currentBytes = null;
+let currentKind = "none"; // patched | stock | other | none
+let storedRom = false;
+let lastWarp = "1-2";
+let warpGeneration = 0;
 let framesRun = 0;
+let autoWarp = true;
+try { autoWarp = localStorage.getItem(AUTOWARP_KEY) !== "off"; } catch (err) {}
 
 const nes = new jsnes.NES({
   onFrame(frameBuffer) {
@@ -247,6 +265,24 @@ document.addEventListener("visibilitychange", () => {
   lastTick = null;
 });
 
+function identifyRom(bytes) {
+  const mapper = (bytes[6] >> 4) | (bytes[7] & 0xf0);
+  const prgKb = bytes[4] * 16;
+  if (mapper === 4 && bytes.length > 200000) return "patched";
+  if (mapper === 0 && bytes.length <= 49168) return "stock";
+  return "other";
+}
+
+function describeRom(name, kind) {
+  if (kind === "patched") return name + " — patched lighting ROM";
+  if (kind === "stock") return name + " — stock ROM, no lighting in this file";
+  return name + " — unrecognised ROM type";
+}
+
+function showLoadScreen(show) {
+  loadScreenEl.style.display = show ? "grid" : "none";
+}
+
 function loadRomData(data, name) {
   try {
     nes.loadROM(data);
@@ -256,21 +292,103 @@ function loadRomData(data, name) {
   }
   loaded = true;
   currentName = name;
-  setStatus(name);
+  currentBytes = data;
+  currentKind = identifyRom(data);
+  setStatus(describeRom(name, currentKind));
+  showLoadScreen(false);
+  drawFrame();
   setRunning(true);
   return true;
 }
 
-async function loadDemo() {
-  setStatus("Loading demo…");
-  try {
-    const res = await fetch(DEMO_URL);
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const data = new Uint8Array(await res.arrayBuffer());
-    loadRomData(data, DEMO_NAME);
-  } catch (err) {
-    setStatus("Demo failed to load (" + err.message + "). Serve this folder over HTTP, file:// blocks fetch.");
+// Fast-forward warp: fresh boot, set world/area/level in RAM at the
+// title screen, press Start, then run the entrance sequence in
+// chunks so the page stays responsive. This is the same RAM warp
+// the headless harness uses; lighting state is verified after it.
+async function warpTo(targetKey) {
+  const target = WARP_TARGETS[targetKey];
+  if (!target || !currentBytes) {
+    setStatus("Open the patched ROM first, then warp.");
+    return false;
   }
+  lastWarp = targetKey;
+  const generation = ++warpGeneration;
+  const wasRunning = running;
+  setRunning(false);
+  setStatus("Warping to " + target.label + "…");
+  try {
+    nes.loadROM(currentBytes);
+  } catch (err) {
+    setStatus("Warp failed: " + err.message);
+    return false;
+  }
+  const chunk = async (count, button) => {
+    let done = 0;
+    while (done < count) {
+      if (generation !== warpGeneration) return false;
+      const n = Math.min(90, count - done);
+      for (let i = 0; i < n; i++) {
+        if (button !== undefined) nes.buttonDown(1, button);
+        nes.frame();
+        framesRun++;
+        if (button !== undefined) nes.buttonUp(1, button);
+      }
+      done += n;
+      drawFrame();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    return true;
+  };
+  if (!(await chunk(120))) return false;
+  const mem = nes.cpu.mem;
+  mem[0x75f] = target.world;
+  mem[0x760] = target.area;
+  mem[0x75c] = target.level;
+  if (!(await chunk(10, jsnes.Controller.BUTTON_START))) return false;
+  if (!(await chunk(760))) return false;
+  if (generation !== warpGeneration) return false;
+  drawFrame();
+  fpsFrames = 0;
+  fpsWindowStart = performance.now();
+  setStatus(describeRom(currentName, currentKind) + " — warped to " + target.label);
+  setRunning(true);
+  return true;
+}
+
+// --- IndexedDB: remember the patched ROM in this browser only ------
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(DB_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbGet() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(DB_STORE).objectStore(DB_STORE).get(DB_KEY);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbPut(value) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, "readwrite");
+    tx.objectStore(DB_STORE).put(value, DB_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+async function idbDelete() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, "readwrite");
+    tx.objectStore(DB_STORE).delete(DB_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
 }
 
 function isNesRom(bytes) {
@@ -285,8 +403,50 @@ async function loadUserFile(file) {
     setStatus(file.name + " is not an iNES ROM (missing NES header).");
     return;
   }
-  // Read and run entirely in this tab. Nothing is uploaded.
-  loadRomData(data, file.name + " (local file)");
+  const kind = identifyRom(data);
+  if (!loadRomData(data, file.name)) return;
+  if (kind === "patched") {
+    try {
+      await idbPut({
+        name: file.name,
+        bytes: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
+        savedAt: Date.now(),
+      });
+      storedRom = true;
+      setStatus(describeRom(file.name, kind) + " — remembered in this browser");
+    } catch (err) {
+      setStatus(describeRom(file.name, kind) + " — could not store locally: " + err.message);
+    }
+    if (autoWarp) await warpTo("1-2");
+  } else if (kind === "stock") {
+    setStatus(file.name + " is the stock ROM (mapper 0, " + data.length +
+      " bytes) — no lighting in this file. Open smb1-lighting-patched.nes instead.");
+  }
+}
+
+async function startup() {
+  updateAutowarpBtn();
+  showLoadScreen(true);
+  setStatus("No ROM stored yet — open the patched ROM once");
+  try {
+    const saved = await idbGet();
+    if (saved && saved.bytes) {
+      const data = new Uint8Array(saved.bytes);
+      if (isNesRom(data) && loadRomData(data, saved.name || "smb1-lighting-patched.nes")) {
+        storedRom = true;
+        setStatus(describeRom(currentName, currentKind) + " — autoloaded from this browser");
+        if (autoWarp && currentKind === "patched") await warpTo("1-2");
+        return;
+      }
+    }
+  } catch (err) {
+    setStatus("Stored ROM could not be read (" + err.message + "). Open the patched ROM once.");
+  }
+}
+
+function updateAutowarpBtn() {
+  autowarpBtn.textContent = "Auto-warp 1-2: " + (autoWarp ? "on" : "off");
+  autowarpBtn.setAttribute("aria-pressed", String(autoWarp));
 }
 
 // --- Controls --------------------------------------------------------------
@@ -314,22 +474,49 @@ document.getElementById("btn-step").addEventListener("click", (e) => {
 
 document.getElementById("btn-reset").addEventListener("click", (e) => {
   e.currentTarget.blur();
-  if (!loaded) return;
+  if (!loaded || !currentBytes) return;
+  if (autoWarp) {
+    warpTo(lastWarp);
+    return;
+  }
   try {
-    nes.reset();
-    if (!running) {
-      runOneFrame();
-      drawFrame();
-    }
-    setStatus(currentName);
+    nes.loadROM(currentBytes);
+    drawFrame();
+    setStatus(describeRom(currentName, currentKind));
+    setRunning(true);
   } catch (err) {
     setStatus("Reset failed: " + err.message);
   }
 });
 
-document.getElementById("btn-demo").addEventListener("click", (e) => {
-  e.currentTarget.blur();
-  loadDemo();
+document.querySelectorAll(".warp[data-warp]").forEach((btn) => {
+  btn.addEventListener("click", (e) => {
+    e.currentTarget.blur();
+    warpTo(btn.dataset.warp);
+  });
+});
+
+autowarpBtn.addEventListener("click", () => {
+  autoWarp = !autoWarp;
+  try { localStorage.setItem(AUTOWARP_KEY, autoWarp ? "on" : "off"); } catch (err) {}
+  updateAutowarpBtn();
+  autowarpBtn.blur();
+});
+
+forgetBtn.addEventListener("click", async () => {
+  forgetBtn.blur();
+  warpGeneration++;
+  try { await idbDelete(); } catch (err) {}
+  storedRom = false;
+  loaded = false;
+  currentBytes = null;
+  currentKind = "none";
+  currentName = "";
+  setRunning(false);
+  pixelWords.fill(0xff000000);
+  drawFrame();
+  showLoadScreen(true);
+  setStatus("Stored ROM forgotten — open the patched ROM once");
 });
 
 document.getElementById("btn-shot").addEventListener("click", (e) => {
@@ -478,7 +665,20 @@ window.__playtest = {
   get frames() { return framesRun; },
   get running() { return running; },
   get loaded() { return loaded; },
+  get storedRom() { return storedRom; },
+  get romKind() { return currentKind; },
+  get lastWarp() { return lastWarp; },
   nes,
+  warpTo,
+  state() {
+    const m = nes.cpu.mem;
+    return {
+      operMode: m[0x770], areaType: m[0x74e],
+      world: m[0x75f] + 1, level: m[0x75c] + 1,
+      lightingActive: m[0x6807], lampX: m[0x6806], phase: m[0x6800],
+      oamLamp: Array.from(m.slice(0x278, 0x288)),
+    };
+  },
 };
 
-loadDemo();
+startup();
