@@ -24,14 +24,37 @@ and stops at walls.
 
 ## Status
 
-A standalone NES lighting demo is built and verified in an emulator:
-swinging lamp, tile-grid occlusion shadows, 4 palette brightness
-levels, and a breakable block that opens a light shaft. It uses
-original placeholder art. The SMB1 integration is the next step and
-is not done yet, so there is no SMB1 patch release.
+Two builds exist:
+
+1. A standalone NES lighting demo with original placeholder art:
+   swinging lamp, tile-grid occlusion shadows, 4 palette brightness
+   levels, and a breakable block that opens a light shaft. This is
+   the build that runs in the browser playtest below.
+2. A patched SMB1 build with the swinging lamp lighting integrated
+   into the real game, active in underground areas such as 1-2.
+   The game is converted from NROM to MMC3 with PRG RAM, the
+   lighting code runs from PRG RAM, occluders come from the game's
+   own block buffers, and shading is applied through the attribute
+   table with a 4 step brightness palette ramp. Verified in an
+   emulator: title and 1-1 play normally, 1-2 lights and scrolls
+   with shadows, and frame timing matches stock while scrolling.
 
 See [docs/POC.md](docs/POC.md) for what the demo proves and its
-limitations.
+limitations, and [docs/PATCHED-BUILD.md](docs/PATCHED-BUILD.md) for
+the patched build architecture, verification, and limitations.
+
+## Building the patched ROM
+
+Bring your own legally obtained SMB1 ROM (World, 32KB PRG, 8KB CHR,
+NROM). Then:
+
+    python3 tools/build_patched.py path/to/your-rom.nes
+
+This writes `build/smb1-lighting-patched.nes` locally and regenerates
+`patches/smb1-lighting.bps`. The BPS patch in `patches/` can also be
+applied to the same base ROM with any BPS patcher. The patched ROM
+needs an MMC3 board or flash cart with PRG RAM at $6000-$7FFF
+(TKROM class). A plain TLROM board without PRG RAM will not work.
 
 ## Playtest in your browser
 
