@@ -675,8 +675,10 @@ window.__playtest = {
     return {
       operMode: m[0x770], areaType: m[0x74e],
       world: m[0x75f] + 1, level: m[0x75c] + 1,
-      lightingActive: m[0x6807], lampX: m[0x6806], phase: m[0x6800],
-      oamLamp: Array.from(m.slice(0x278, 0x288)),
+      lightingActive: m[0x6907], leftWorldCol: m[0x6905], phase: m[0x6900],
+      activeLamps: Array.from(m.slice(0x6940, 0x6940 + m[0x690f])),
+      marioLight: m[0x6927], enemyLight: m[0x6929],
+      oamLamp: Array.from(m.slice(0x260, 0x280)),
     };
   },
 };

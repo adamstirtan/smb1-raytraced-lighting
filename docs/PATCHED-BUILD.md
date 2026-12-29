@@ -1,9 +1,11 @@
-# Patched SMB1 build: swinging lamp underground
+# Patched SMB1 build: fixed ceiling lamps underground
 
 Status: integrated and verified in an emulator. Underground areas
-(AreaType 2, for example 1-2) get a swinging lamp with tile-grid
-occlusion shadows. Other area types play stock. Castle searchlights
-and dusk overworld are not done yet.
+(AreaType 2) get fixed lamps attached under the top brick row,
+integrated into the level at world coordinates. 1-2 has a
+hand-placed table. Other underground areas use a generic spacing
+table. Castle searchlights and dusk overworld are the next phase,
+not done yet.
 
 ## Build
 
@@ -32,6 +34,43 @@ work, because the lighting code and its state live in PRG RAM.
 The header battery bit is set so emulators map the PRG RAM; the RAM
 contents do not need to survive power off.
 
+## Light placement
+
+Lights are data in `src/lighting.s`, editable without touching the
+engine. Entry format: `worldCol, row, radius, type`, where worldCol
+is the metatile column from the area start, row 1 is just under the
+top brick row, radius is the glow reach, and type 0 is a fixed
+lamp. Other types are reserved for castle searchlights and the
+dusk sun.
+
+1-2 hand-placed lamps, world columns:
+
+| Column | Where |
+| --- | --- |
+| 8 | Entrance, over the question blocks |
+| 34 | After the first pipes and block tower |
+| 60 | Brick block stretch |
+| 86 | Mid-level platforms |
+| 112 | Before the pipe section |
+| 130 | Last ceiling before the lift shaft |
+| 166 | Warp zone, radius 11 |
+
+Spacing is about 26 metatiles (1.6 screens), so dim stretches sit
+between pools and the next lamp's glow is visible ahead before its
+fixture scrolls in. The lift shaft has no ceiling, so there is no
+lamp there; the warp zone gets its own.
+
+Other underground areas use generic spacing at columns 8, 34, 60,
+86, 112, 138, 164, 190. In a one-screen bonus room only the first
+lamp is in range, which is the right amount.
+
+Fixtures are original 16x16 sprite art hanging from the ceiling,
+drawn world-locked so they scroll with the level. Up to two
+fixtures can be on screen at once. A fixture is hidden where the
+ceiling tile is absent, so lamps never float in a shaft. The
+fixture is a sprite, never an occluder, so it cannot shadow its
+own light.
+
 ## How it works
 
 - The stock 32KB PRG is mapped at its stock addresses. An init stub
@@ -41,57 +80,85 @@ contents do not need to survive power off.
 - A per-frame hook wraps the stock OperMode execution. Lighting runs
   only in game mode, in underground areas, with the screen enabled.
   Pause already skips the hook in stock code.
-- The lamp swings on a 256 frame period, plus or minus 48 pixels,
-  drawn as four 8x8 sprites with original tile art.
-- Light levels are computed on the metatile grid. A 20 column window
-  follows the scroll position. Each cell casts a Bresenham ray back
-  to the lamp cell and reads occluders from the game's own block
-  buffers ($0500 and $05D0), so broken bricks, hit blocks, and newly
-  parsed columns update shadows automatically.
-- Brightness is Manhattan distance falloff in 4 steps, applied
-  through the attribute table: each 2x2 metatile quadrant selects
-  one of 4 background palettes that form a brightness ramp. Material
-  colour variety underground is sacrificed for the ramp, and the
-  stock palette rotation is neutralised underground.
+- Each frame, lamps near the camera window are selected from the
+  area table. Light levels are computed on the metatile grid over a
+  20 column window that follows the scroll. Each cell takes the
+  best lamp whose Bresenham ray to the cell is unoccluded, reading
+  occluders from the game's own block buffers ($0500 and $05D0), so
+  broken bricks, hit blocks, and newly parsed columns update
+  shadows automatically. Breaking a block under a lamp opens a
+  light shaft through the hole.
+- Falloff is `d = |dx| + |dy|/2` from the lamp cell: level 3 within
+  radius-7, level 2 within radius-4, level 1 within radius, and
+  level 0 ambient beyond. Ambient is a dim blue palette, readable
+  everywhere, never near-black. The mood comes from contrast with
+  the warm bright pool, not from hiding the level.
+- Brightness renders through the attribute table: each metatile
+  quadrant selects one of 4 background palettes forming a ramp
+  from ambient blue to warm lamp yellow. Material colour variety
+  underground is sacrificed for the ramp, and the stock palette
+  rotation is neutralised underground.
 - Attribute updates are queued into the game's VRAM buffer in the
   same record format the stock palette rotation uses, so they flush
   during vblank with the rest of the game's updates.
-- Budget: 5 cells are recomputed per frame, one attribute row over
-  8 frames, a full refresh over 56 frames. Shadows trail the lamp
-  slightly, which reads as softness rather than flicker.
+- Budget: 4 cells recomputed per frame, one attribute row over
+  10 frames, a full refresh over 70 frames. Sprite sampling is
+  offset from attribute queue frames. Idle timing matches stock
+  exactly in the harness, scrolling within a frame or two.
+
+## Sprite lighting
+
+Mario and enemies are lit by scaling sprite palette colours, not
+by overriding per-sprite palette assignment, so colour identity
+survives. Hue is preserved; only NES brightness nibbles drop.
+
+- Palette 0 (player) follows the light sampled at Mario, with
+  occlusion, so standing in a shadow dims him. Mario, Luigi, and
+  Fire forms each have their own scaled table.
+- Palettes 2 and 3 (enemies) follow the best light sampled at
+  active enemies, distance only. Enemies sharing a palette share a
+  zone level, which is the honest limit of 4 sprite palettes.
+- Palette 1 is left stock, so lamp fixtures and glowing items
+  stay bright in the dark.
+- Displayed levels move one step every few frames toward the
+  sampled target, so transitions fade instead of flickering.
+- Palette records are queued into VRAM_Buffer1 after stock logic,
+  so they win over the stock per-frame player palette write in the
+  same vblank. They reassert periodically and on area entry.
+  Leaving underground, the stock area palette load restores sprite
+  colours; title and 1-1 are unaffected.
 
 ## Verification
 
-Headless JSNES harness, `tools/playtest.js`, warps to 1-2 by setting
-world and area in RAM before pressing Start:
+Headless JSNES harness, `tools/playtest.js`, warps to 1-2 and
+asserts, with screenshots:
 
-- Title screen renders correctly, 1-1 plays with stock palettes and
-  no lighting.
-- 1-2 reaches underground mode, lamp swings left and right, bright
-  pool moves across the ceiling, question blocks brighten as the
-  lamp approaches, floor stays dim in shadow.
-- Scripted scrolling run through 1-2 with enemies and pipes: columns
-  enter lit, no palette pop at the right edge.
-- Frame timing, counted as game frame counter increments per
-  emulator frame: 600 of 600 idle underground, 1797 of 1800 while
-  scrolling through a busy stretch, same as stock within noise.
-- Occlusion shaft: removing the question block row from the block
-  buffer, which is what a block break does to that buffer, brightens
-  the floor below it on the next refresh.
-- The patched ROM loads in the same JSNES core the browser playtest
-  uses. In a headless browser the stock ROM also renders black, so
-  that check is limited to the core; try the file picker in a real
-  browser.
+- Entrance lamp at world column 8 active, Mario dim (level 1),
+  enemies in the pool brighter.
+- Idle timing 600 of 600 frames advancing, matching stock.
+- Removing the question blocks from the block buffer, the same
+  change a real block break makes, brightens the floor below.
+- A bot runs right through the dim stretch (Mario level 0, still
+  readable) to the second lamp at column 34, Mario brightening to
+  level 2 on approach. Scroll timing matches stock within a frame.
+- The patched ROM loads in the browser playtest, which autoloads
+  it from IndexedDB and warps to 1-2.
 
 ## Limitations
 
-- Underground only. Castles and overworld are stock for now.
+- Underground only. Castles and overworld are stock for now. The
+  light table type field and active-lamp selection are ready for
+  castle searchlights: a searchlight is a lamp whose position or
+  cone direction moves, sampled by the same occlusion code.
 - Shading granularity is the attribute quadrant, 32x32 pixels, so
   light pools have visible rectangular bands. That is the NES
   palette hardware, not a bug.
-- The lamp sprite uses OAM slots 30-33, which the stock game rarely
-  uses. A misc object may occasionally lose its sprite to the lamp.
-- Full shadow refresh takes 56 frames, so fast scrolling can briefly
-  show stale shading on newly entered columns.
-- Not yet tested on real hardware, in bonus underground areas, warp
-  zones, or through a full level completion and area transition.
+- Fixtures use OAM slots 24-31. A misc object may occasionally
+  lose its sprite to a fixture in sprite-dense moments.
+- Full shadow refresh takes 70 frames, so fast scrolling can
+  briefly show stale shading on newly entered columns.
+- Enemy sprite lighting is zone-based per palette, not per enemy.
+  An enemy in shadow while another stands in a pool will share the
+  brighter level.
+- Not yet tested on real hardware, through a full level completion
+  and area transition, or in the warp zone pipes.

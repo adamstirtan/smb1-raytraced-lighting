@@ -14,9 +14,9 @@ and stops at walls.
 
 - Tile-grid occlusion lighting: light blocked by solid tiles, with
   simple distance falloff, updated as the camera scrolls.
-- Swinging lamp underground: a hanging lamp in underground areas that
-  swings, so its cone of light sweeps across the tiles and casts
-  moving shadows.
+- Fixed lamps underground: ceiling lamps integrated into the level
+  at hand-placed world positions, with dim readable darkness
+  between pools of light. Done for 1-2.
 - Castle searchlights: rotating or sweeping searchlight cones in
   castle areas.
 - Dusk overworld: a fixed low sun for overworld areas, giving long
@@ -31,14 +31,19 @@ Two builds exist:
    levels, and a breakable block that opens a light shaft. This is
    It stays in the repo as source and history; the browser
    playtest no longer autoloads it.
-2. A patched SMB1 build with the swinging lamp lighting integrated
-   into the real game, active in underground areas such as 1-2.
+2. A patched SMB1 build with fixed level-integrated ceiling lamps
+   in the real game, hand-placed in 1-2 and generically spaced in
+   other underground areas. Mario and enemies are lit too, by
+   scaling sprite palette colours with the light at their
+   positions.
    The game is converted from NROM to MMC3 with PRG RAM, the
    lighting code runs from PRG RAM, occluders come from the game's
    own block buffers, and shading is applied through the attribute
    table with a 4 step brightness palette ramp. Verified in an
-   emulator: title and 1-1 play normally, 1-2 lights and scrolls
-   with shadows, and frame timing matches stock while scrolling.
+   emulator: title and 1-1 play normally, 1-2 entrance pool, dim
+   stretch, second lamp handoff while scrolling, Mario dimming and
+   brightening, block-break light shaft, and frame timing matching
+   stock idle and scrolling.
 
 See [docs/POC.md](docs/POC.md) for what the demo proves and its
 limitations, and [docs/PATCHED-BUILD.md](docs/PATCHED-BUILD.md) for

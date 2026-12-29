@@ -7,7 +7,7 @@ The page bundles no ROM. Open your patched ROM
 once, by file picker or drag and drop. It is remembered in
 IndexedDB in that browser on that device only, never uploaded, and
 later visits autoload it and auto-warp straight to 1-2, where the
-swinging lamp lighting is active.
+fixed ceiling lamp lighting is active.
 
 If the status line says stock ROM, that file is the unpatched
 mapper 0 original and has no lighting. Open the patched file

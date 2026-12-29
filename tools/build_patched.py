@@ -45,44 +45,45 @@ EXPECTED_SHA256 = "0b3d9e1f01ed1668205bab34d6c82b0e281456e137352e4f36a9b2cfa3b66
 # darkest to brightest. Index 1 is the lightest tile color,
 # index 2 mid, index 3 outline/accent, matching stock tile patterns.
 PALETTE_RAMP = [
-    0x0F, 0x0C, 0x01, 0x0F,   # shadow
-    0x0F, 0x1C, 0x0C, 0x0F,   # dim
-    0x0F, 0x30, 0x1C, 0x0F,   # lit, stock floor palette
+    0x0F, 0x1C, 0x0C, 0x0F,   # ambient: dim but readable, mood
+    0x0F, 0x2C, 0x1C, 0x0F,   # glow at the edge of a lamp pool
+    0x0F, 0x30, 0x2C, 0x1C,   # lit
     0x0F, 0x38, 0x28, 0x17,   # bright, warm lamp pool
 ]
 
-# Original lamp sprite, 16x16 across two 8x16 sprites, indices 0-3.
+# Original ceiling lamp fixture, 16x16 across four 8x8 sprites,
+# indices 0-3. Palette 1 colours: 1 cyan, 2 pale yellow, 3 brown.
 LAMP_ART = [
-    ".......22.......",
-    ".......22.......",
-    ".......22.......",
-    ".......22.......",
-    "....11111111....",
-    "..111111111111..",
-    ".11333333333311.",
-    "1133333333333311",
-    "1333332222333331",
-    "1333222222223331",
-    "1333222222223331",
-    "1333332222333331",
-    ".11333333333311.",
-    "..111111111111..",
+    ".......33.......",
+    ".......33.......",
+    "....33333333....",
+    "..333333333333..",
+    ".33222222222233.",
+    "3322222222222233",
+    "3322222222222233",
+    ".33222222222233.",
+    "..333333333333..",
+    "....22222222....",
+    "................",
+    ".....2....2.....",
+    "................",
+    "................",
     "................",
     "................",
 ]
 
 
 def encode_tile(rows):
+    # One 8x8 tile, rows of 8 characters, indices 0-3.
     out = bytearray()
-    for half in (rows[:8], rows[8:]):
-        for plane in (0, 1):
-            for row in half:
-                byte = 0
-                for x, ch in enumerate(row):
-                    idx = 0 if ch == "." else int(ch)
-                    if (idx >> plane) & 1:
-                        byte |= 1 << (7 - x)
-                out.append(byte)
+    for plane in (0, 1):
+        for row in rows:
+            byte = 0
+            for x, ch in enumerate(row):
+                idx = 0 if ch == "." else int(ch)
+                if (idx >> plane) & 1:
+                    byte |= 1 << (7 - x)
+            out.append(byte)
     return bytes(out)
 
 
@@ -109,8 +110,8 @@ def build(base):
         lighting_src = f.read()
     ram_code, labels = assemble(lighting_src, 0x6000)
     pages = (len(ram_code) + 255) // 256
-    if len(ram_code) > 0x800:
-        raise SystemExit(f"RAM code {len(ram_code)} bytes overflows state at $6800")
+    if len(ram_code) > 0x1000:
+        raise SystemExit(f"RAM code {len(ram_code)} bytes overflows state at $6900")
     with open(os.path.join(root, "src", "stage2.s")) as f:
         stage2_src = f.read()
     stage2, _ = assemble(stage2_src, 0x8000, defines={"PAGES": pages, "TRAMPOLINE": labels["trampoline"]})
@@ -185,8 +186,8 @@ def build(base):
     # --- CHR banks, 16 x 1KB ---
     # R0=0: banks 0,1 = stock CHR 0,1 (sprite tiles 0-127)
     # Stage 2 sets R1=12: banks 12,13 = copy of stock CHR 2,3
-    # (sprite tiles 128-255) with custom lamp tiles at $F2/$F4.
-    # SMB uses 8x8 sprites, so the lamp is four sprites.
+    # (sprite tiles 128-255) with custom lamp fixture tiles at $F2/$F4.
+    # SMB uses 8x8 sprites, so each fixture is four sprites.
     # R2=4, R3=6, R4=8, R5=10: stock CHR 4,5,6,7 (background).
     chr_banks = [bytearray(stock_chr[(i % 8) * 1024:(i % 8 + 1) * 1024])
                  for i in range(16)]
@@ -195,10 +196,11 @@ def build(base):
     chr_banks[8] = bytearray(stock_chr[6 * 1024:7 * 1024])
     chr_banks[10] = bytearray(stock_chr[7 * 1024:8 * 1024])
     sprite_hi = bytearray(stock_chr[2 * 1024:4 * 1024])
-    for tile, half in ((0xF2, 0), (0xF4, 8)):
+    for tile, half, top in ((0xF2, 0, 0), (0xF4, 8, 0),
+                            (0xF3, 0, 8), (0xF5, 8, 8)):
         tile_off = (tile - 0x80) * 16
-        rows = [row[half:half + 8] for row in LAMP_ART]
-        sprite_hi[tile_off:tile_off + 32] = encode_tile(rows)
+        rows = [row[half:half + 8] for row in LAMP_ART[top:top + 8]]
+        sprite_hi[tile_off:tile_off + 16] = encode_tile(rows)
     chr_banks[12] = sprite_hi[:1024]
     chr_banks[13] = sprite_hi[1024:]
     chr_rom = b"".join(bytes(b) for b in chr_banks)

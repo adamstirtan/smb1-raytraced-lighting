@@ -42,10 +42,10 @@ copyByte:
         inc $03
         dex
         bne copyPage
-        ; clear lighting state $6800-$69FF
+        ; clear lighting state $6900-$6AFF (code and tables end below $6900)
         lda #$00
         sta $02
-        lda #$68
+        lda #$69
         sta $03
         ldx #$02
 clearPage:
